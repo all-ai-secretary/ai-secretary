@@ -1,0 +1,25 @@
+{
+  "name": "비서 통합 회의실",
+  "short_name": "회의실",
+  "description": "예나님 전용 비서 통합 회의실 — 회의실·릴스 스튜디오·핫딜을 한 화면에서.",
+  "lang": "ko-KR",
+  "dir": "ltr",
+  "start_url": "./?src=pwa",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#080a0d",
+  "theme_color": "#0a0b0e",
+  "categories": ["productivity", "business"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "회의실", "url": "./#room", "description": "대화로 바로 들어가기" },
+    { "name": "릴스 스튜디오", "url": "./#studio" },
+    { "name": "핫딜", "url": "./#deal" }
+  ]
+}

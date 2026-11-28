@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>비서 통합 회의실 · SECRETARY ROOM</title>
+<meta name="description" content="예나님 전용 비서 통합 회의실 — 회의실·릴스 스튜디오·핫딜을 한 화면에서." />
+<meta name="theme-color" content="#0a0b0e" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="회의실" />
+<link rel="manifest" href="manifest.json" />
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+<link rel="stylesheet" href="assets/style.css" />
+</head>
+<body class="is-locked">
+
+<!-- ── 잠금 화면 ────────────────────────────────────────────── -->
+<div class="lock-screen" id="lockScreen">
+  <div class="lock-card" id="lockCard">
+    <div class="lock-badge" aria-hidden="true">
+      <svg viewBox="0 0 32 32" width="34" height="34"><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#lg)"/><path d="M8 12.5a2 2 0 0 1 2-2h4.2l1.6 1.8H22a2 2 0 0 1 2 2v5.7a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z" fill="#241a08"/><circle cx="13" cy="17.4" r="1" fill="#ffce78"/><circle cx="16.6" cy="17.4" r="1.2" fill="#3ddc97"/><circle cx="20.2" cy="17.4" r="1" fill="#ffce78"/><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#e59a24"/></linearGradient></defs></svg>
+    </div>
+    <h1>비서 통합 회의실</h1>
+    <p class="lock-sub">SECRETARY&nbsp;ROOM</p>
+
+    <form class="lock-form" id="lockForm" autocomplete="off" novalidate>
+      <div class="lock-input-wrap" id="lockPassWrap">
+        <input class="lock-input" id="lockPass" type="password" inputmode="numeric" maxlength="32"
+               placeholder="패스코드" aria-label="패스코드" autocomplete="current-password" />
+      </div>
+      <div class="lock-auth-fields" id="lockAuthFields" hidden>
+        <input class="lock-input plain" id="lockEmail" type="email" placeholder="이메일" aria-label="이메일" autocomplete="username" />
+        <input class="lock-input plain" id="lockAuthPass" type="password" placeholder="비밀번호" aria-label="비밀번호" autocomplete="current-password" />
+      </div>
+      <label class="lock-remember"><input type="checkbox" id="lockRemember" /> 이 기기에서 30일 동안 다시 묻지 않기</label>
+      <button class="lock-btn" id="lockSubmit" type="submit">회의실 들어가기</button>
+      <p class="lock-error" id="lockError" role="alert"></p>
+    </form>
+
+    <p class="lock-foot">
+      예나님 전용 회의실입니다 · 코드는 이 기기에서만 확인해요<br />
+      코드를 잊으셨다면 <button class="linkish" id="lockReset" type="button">잠금 초기화</button>
+    </p>
+  </div>
+</div>
+
+<!-- ── 본문 ─────────────────────────────────────────────────── -->
+<div class="app" id="app">
+
+  <header class="topbar">
+    <button class="icon-btn drawer-toggle" id="btnDrawer" aria-label="멤버 목록 열기" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    </button>
+
+    <a class="brand" href="#room" id="brandHome" aria-label="비서 통합 회의실 홈">
+      <span class="brand-tile" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="22" height="22"><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg1)"/><path d="M8 12.5a2 2 0 0 1 2-2h4.2l1.6 1.8H22a2 2 0 0 1 2 2v5.7a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2z" fill="#241a08"/><defs><linearGradient id="bg1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd27a"/><stop offset="1" stop-color="#e59a24"/></linearGradient></defs></svg>
+      </span>
+      <span class="brand-text">
+        <strong>비서 통합 회의실</strong>
+        <small>SECRETARY&nbsp;ROOM</small>
+      </span>
+    </a>
+
+    <nav class="tabs" id="tabs" role="tablist" aria-label="워크스페이스 탭">
+      <button class="tab is-active" role="tab" aria-selected="true" data-view="room"><span class="tab-ico">💬</span><span class="tab-label">회의실</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="studio"><span class="tab-ico">🎬</span><span class="tab-label">릴스 스튜디오</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="deal"><span class="tab-ico">🔥</span><span class="tab-label">핫딜</span></button>
+    </nav>
+
+    <div class="top-actions">
+      <span class="mode-pill" id="modePill" title="데이터 저장 위치">로컬 모드</span>
+      <button class="icon-btn" id="btnLock" title="잠그기" aria-label="회의실 잠그기">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.2 10.5V8.4a3.8 3.8 0 0 1 7.6 0v2.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="btnSettings" title="연동 설정" aria-label="연동 설정">
+        <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><circle cx="12" cy="12" r="3.1" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M19.4 13.5a7.8 7.8 0 0 0 0-3l1.6-1.2-1.7-3-1.9.8a7.6 7.6 0 0 0-2.6-1.5L14.4 3h-3.5l-.4 2.6a7.6 7.6 0 0 0-2.6 1.5l-1.9-.8-1.7 3L5.9 10.5a7.8 7.8 0 0 0 0 3L4.3 14.7l1.7 3 1.9-.8a7.6 7.6 0 0 0 2.6 1.5l.4 2.6h3.5l.4-2.6a7.6 7.6 0 0 0 2.6-1.5l1.9.8 1.7-3z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div class="scrim" id="scrim" hidden></div>
+
+    <aside class="sidebar" id="sidebar" aria-label="에이전트">
+      <div class="side-head">
+        <span class="side-label">AGENTS</span>
+        <span class="side-count" id="agentCount">6</span>
+      </div>
+      <div class="agent-list" id="agentList"></div>
+      <button class="add-agent" id="btnAddAgent"><span>＋</span> 멤버 추가</button>
+
+      <div class="side-foot">
+        <div class="conn" id="connInfo"><span class="conn-dot"></span><span id="connText">자동 연결 · 로컬 저장</span></div>
+        <button class="side-settings" id="btnSettings2">⚙️ 연동 설정</button>
+      </div>
+    </aside>
+
+    <main class="main">
+
+      <!-- ── 회의실 ───────────────────────────────────────────── -->
+      <section class="view view-room is-active" id="view-room" role="tabpanel" aria-label="회의실">
+        <div class="room-head">
+          <div class="room-title">
+            <h1>회의실</h1>
+            <p id="roomSub">예나 · 피클 천재 · 피클 단단히 · 제미나이가 한 화면에서</p>
+          </div>
+          <div class="room-actions">
+            <button class="ghost-btn" id="btnJumpToday" title="최근 메시지로">↓ 최근</button>
+          </div>
+        </div>
+
+        <div class="messages" id="messages" aria-live="polite"></div>
+
+        <div class="composer">
+          <div class="chips" id="chips" role="group" aria-label="빠른 멘션">
+            <button class="chip" data-mention="전체">@전체</button>
+            <button class="chip" data-mention="피클 천재">@피클 천재</button>
+            <button class="chip" data-mention="피클 단단히">@피클 단단히</button>
+            <button class="chip" data-mention="제미나이">@제미나이</button>
+          </div>
+
+          <div class="attach-preview" id="attachPreview" hidden>
+            <img alt="첨부 미리보기" id="attachImg" />
+            <div class="attach-meta">
+              <strong id="attachName">photo.jpg</strong>
+              <span id="attachSize"></span>
+            </div>
+            <button class="attach-x" id="attachRemove" aria-label="첨부 삭제">✕</button>
+          </div>
+
+          <div class="input-row">
+            <button class="icon-btn attach-btn" id="btnAttach" title="사진·파일 첨부" aria-label="사진·파일 첨부">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M20 11.5 12.6 19a4.6 4.6 0 0 1-6.5-6.5l7.6-7.6a3 3 0 0 1 4.3 4.3l-7.5 7.5a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <textarea id="input" rows="1" placeholder="메시지 입력 · @로 비서 부르기" aria-label="메시지 입력"></textarea>
+            <button class="send-btn" id="btnSend" title="보내기 (Enter)">
+              <span>보내기</span>
+              <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12 20 4l-4 8 4 8z" fill="currentColor"/></svg>
+            </button>
+          </div>
+          <input type="file" id="fileInput" accept="image/*" hidden />
+          <p class="composer-hint">Enter 전송 · Shift+Enter 줄바꿈 · <b>@제미나이</b>를 부르면 무료 Gemini가 답해요</p>
+        </div>
+      </section>
+
+      <!-- ── 릴스 스튜디오 ────────────────────────────────────── -->
+      <section class="view view-frame" id="view-studio" role="tabpanel" aria-label="릴스 스튜디오">
+        <div class="frame-bar">
+          <div class="frame-name"><span class="tab-ico">🎬</span> 릴스 스튜디오 <small>reels-editor</small></div>
+          <div class="frame-tools">
+            <button class="ghost-btn" data-reload="studio" title="새로고침">↻ 새로고침</button>
+            <a class="open-btn" href="https://hotdeal-today.github.io/reels-editor/" target="_blank" rel="noopener noreferrer">새 탭에서 열기 ↗</a>
+          </div>
+        </div>
+        <div class="frame-wrap" id="frameWrap-studio">
+          <iframe id="iframe-studio" data-src="https://hotdeal-today.github.io/reels-editor/" title="릴스 스튜디오" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          <div class="frame-fallback" id="fallback-studio" hidden>
+            <p>이 화면에서는 임베드가 막혀 있어요. 새 탭에서 열면 그대로 쓸 수 있어요.</p>
+            <a class="open-btn big" href="https://hotdeal-today.github.io/reels-editor/" target="_blank" rel="noopener noreferrer">릴스 스튜디오 새 탭에서 열기 ↗</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 핫딜 ─────────────────────────────────────────────── -->
+      <section class="view view-frame" id="view-deal" role="tabpanel" aria-label="핫딜">
+        <div class="frame-bar">
+          <div class="frame-name"><span class="tab-ico">🔥</span> 핫딜 <small>hotdeal</small></div>
+          <div class="frame-tools">
+            <button class="ghost-btn" data-reload="deal" title="새로고침">↻ 새로고침</button>
+            <a class="open-btn" href="https://hotdeal-today.github.io/hotdeal/" target="_blank" rel="noopener noreferrer">새 탭에서 열기 ↗</a>
+          </div>
+        </div>
+        <div class="frame-wrap" id="frameWrap-deal">
+          <iframe id="iframe-deal" data-src="https://hotdeal-today.github.io/hotdeal/" title="핫딜" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          <div class="frame-fallback" id="fallback-deal" hidden>
+            <p>이 화면에서는 임베드가 막혀 있어요. 새 탭에서 열면 그대로 쓸 수 있어요.</p>
+            <a class="open-btn big" href="https://hotdeal-today.github.io/hotdeal/" target="_blank" rel="noopener noreferrer">핫딜 새 탭에서 열기 ↗</a>
+          </div>
+        </div>
+      </section>
+
+    </main>
+  </div>
+</div>
+
+<!-- ── 연동 설정 모달 ───────────────────────────────────────── -->
+<div class="modal" id="settingsModal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+    <header class="modal-head">
+      <h2 id="settingsTitle">⚙️ 연동 설정</h2>
+      <button class="icon-btn" data-close="settingsModal" aria-label="닫기">✕</button>
+    </header>
+
+    <div class="modal-body">
+
+      <section class="setting-block">
+        <div class="block-head">
+          <h3>실시간 DB <span class="pill-soft">Supabase 무료 플랜</span></h3>
+          <span class="state-badge" id="sbState">미연결 · 로컬 모드</span>
+        </div>
+        <p class="hint">PC와 폰에서 같은 대화를 보려면 Supabase URL과 Anon Key를 넣고, 아래 SQL을 Supabase SQL Editor에서 한 번 실행하세요. 비워 두면 이 브라우저에만 저장됩니다.</p>
+        <label class="field">
+          <span>Supabase URL</span>
+          <input id="sbUrl" type="url" inputmode="url" placeholder="https://xxxxxxxx.supabase.co" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>Anon Key (public)</span>
+          <input id="sbKey" type="password" placeholder="eyJhbGciOi..." autocomplete="off" spellcheck="false" />
+        </label>
+        <div class="row-actions">
+          <button class="ghost-btn" id="btnSbTest">연결 테스트</button>
+          <button class="ghost-btn" id="btnSbSave">저장</button>
+          <button class="ghost-btn danger" id="btnSbClear">연결 해제</button>
+        </div>
+        <div class="sql-box">
+          <div class="sql-head">
+            <span>초기 테이블 SQL</span>
+            <button class="copy-btn" id="btnCopySql">복사</button>
+          </div>
+          <pre id="sqlText" tabindex="0"></pre>
+        </div>
+      </section>
+
+      <section class="setting-block">
+        <div class="block-head">
+          <h3>Gemini API Key <span class="pill-soft">무료</span></h3>
+          <span class="state-badge" id="gmState">키 없음</span>
+        </div>
+        <p class="hint">Google AI Studio에서 무료 키를 발급해 넣으면 <b>@제미나이</b>가 회의실에서 바로 답합니다. 키는 이 브라우저(localStorage)에만 저장되고 다른 곳으로 보내지 않아요.</p>
+        <label class="field">
+          <span>API Key</span>
+          <input id="gmKey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="field">
+          <span>모델</span>
+          <select id="gmModel">
+            <option value="gemini-2.5-flash">gemini-2.5-flash (권장)</option>
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+          </select>
+        </label>
+        <p class="hint tiny">발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/app/apikey ↗</a></p>
+      </section>
+
+      <section class="setting-block">
+        <div class="block-head">
+          <h3>회의실 잠금</h3>
+          <span class="state-badge" id="lockState">패스코드 사용 중</span>
+        </div>
+        <p class="hint">URL만 알고는 들어올 수 없게 막습니다. 잠금 방식과 코드를 여기서 바꿀 수 있어요.</p>
+        <div class="seg" id="lockModeSeg" role="group" aria-label="잠금 방식">
+          <button class="seg-btn is-active" data-lockmode="pass" type="button">간편 패스코드</button>
+          <button class="seg-btn" data-lockmode="auth" type="button">Supabase Auth</button>
+        </div>
+        <div id="passFields">
+          <label class="field">
+            <span>새 패스코드 (4자 이상)</span>
+            <input id="newPass" type="password" placeholder="새 코드" autocomplete="new-password" />
+          </label>
+          <label class="field">
+            <span>한 번 더</span>
+            <input id="newPass2" type="password" placeholder="같은 코드" autocomplete="new-password" />
+          </label>
+        </div>
+        <p class="hint tiny" id="authLockHint" hidden>Supabase Auth를 쓰려면 위 실시간 DB의 URL·Anon Key가 먼저 저장되어 있어야 해요. 잠금 화면에서 이메일·비밀번호로 로그인합니다.</p>
+        <div class="row-actions">
+          <button class="ghost-btn" id="btnSavePass">패스코드 변경</button>
+          <button class="ghost-btn" id="btnLockNow">지금 잠그기</button>
+        </div>
+      </section>
+
+      <section class="setting-block">
+        <div class="block-head"><h3>로컬 데이터 백업</h3><span class="state-badge" id="msgCountBadge">0개</span></div>
+        <p class="hint">대화·멤버를 JSON으로 내보내 보관하고, 다른 기기에서 가져올 수 있어요.</p>
+        <div class="row-actions">
+          <button class="ghost-btn" id="btnExport">JSON 내보내기</button>
+          <button class="ghost-btn" id="btnImport">JSON 가져오기</button>
+          <button class="ghost-btn danger" id="btnReset">대화 초기화</button>
+        </div>
+        <input type="file" id="importInput" accept="application/json,.json" hidden />
+      </section>
+
+    </div>
+
+    <footer class="modal-foot">
+      <span class="foot-note">설정은 이 기기 브라우저에만 저장됩니다.</span>
+      <button class="primary-btn" data-close="settingsModal">완료</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ── 멤버 추가/편집 모달 ──────────────────────────────────── -->
+<div class="modal" id="memberModal" hidden>
+  <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="memberTitle">
+    <header class="modal-head">
+      <h2 id="memberTitle">멤버 추가</h2>
+      <button class="icon-btn" data-close="memberModal" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body">
+      <div class="member-form">
+        <label class="field avatar-field">
+          <span>아바타</span>
+          <input id="mEmoji" type="text" maxlength="4" placeholder="🥒" />
+        </label>
+        <label class="field grow">
+          <span>이름</span>
+          <input id="mName" type="text" maxlength="16" placeholder="예: 피클 새식구" />
+        </label>
+      </div>
+      <label class="field">
+        <span>역할</span>
+        <input id="mRole" type="text" maxlength="34" placeholder="예: 보조 비서 · 카페" />
+      </label>
+      <label class="field">
+        <span>상태</span>
+        <select id="mStatus">
+          <option value="online">온라인</option>
+          <option value="wait">대기</option>
+          <option value="off">오프라인</option>
+        </select>
+      </label>
+      <div class="row-actions">
+        <button class="ghost-btn danger" id="btnDeleteMember" hidden>삭제</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="btnSaveMember">저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-wrap" id="toasts" aria-live="polite"></div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>
