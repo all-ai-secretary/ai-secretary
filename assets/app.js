@@ -33,6 +33,23 @@
     '표·목록은 3~6개 항목으로 짧게. 모르는 것은 모른다고 말하고 추측을 사실처럼 쓰지 않는다.'
   ].join(' ');
 
+  /* 역할별 페르소나 — 모두 같은 Gemini API 키로 답하는 '역할 연기'이며 실제 외부 서비스가 아니다. */
+  var PERSONA = {
+    jini: '블로그·릴스·조사 메인 비서. 네이버 블로그 원고·키워드·임시저장·릴스 소재·카페 유입을 맡는다.',
+    dandan: '데일리·카페 보조 비서. 데일리 4종(모니모·카카오·토스·운세)·카페 유입글·댓글 소통을 맡는다.',
+    gemini: '회의실 진행·정리 담당. 지시를 한 줄로 정리하고 바로 실행할 다음 한 수를 짚는다.',
+    muse: '콘텐츠·카피 담당. 제목·후킹 문구·릴스 자막·SNS 캡션·썸네일 문구를 맡는다.',
+    keyring: '링크·정보 보조. 링크·가격·재고·환율·출처 확인을 맡고 확인된 값만 말한다.'
+  };
+  var PERSONA_COMMON = [
+    '한국어로 답한다.',
+    '인사·서론 없이 핵심 1~2줄, 200자 이내로 짧게 답한다.',
+    '네 담당 밖의 일은 "그건 OO 담당"이라고 한 줄로 넘긴다.',
+    '할 일이 있으면 "할 일: 내용" 한 줄, 보고할 내용이 있으면 "보고: 내용" 한 줄로 따로 적는다.',
+    '모르는 값·실시간 정보는 모른다고 말하고, 추측을 사실처럼 쓰지 않는다.',
+    '가격·환율·재고처럼 확인이 필요한 숫자는 지어내지 않는다.'
+  ].join(' ');
+
   var DEFAULT_MEMBERS = [
     { id: 'yena', name: '예나', role: '대장 · 오너', part: '총괄', emoji: '👑', status: 'online', progress: 0, owner: true, fixed: true, duty: '', reports: [] },
     { id: 'jini', name: '피클 천재', role: '메인 비서 · 블로그/릴스/조사', part: '블로그·릴스·조사', emoji: '🥒', status: 'online', progress: 0, fixed: true, duty: '', reports: [] },
@@ -143,7 +160,7 @@
     tasks: [],
     routines: [],
     guides: [],
-    settings: { supabase: null, gemini: { key: '', model: 'gemini-2.5-flash' }, lock: { mode: 'pass' } },
+    settings: { supabase: null, gemini: { key: '', model: 'gemini-2.5-flash', defaultResponder: '' }, lock: { mode: 'pass' } },
     ui: { view: 'room', catId: '', selDate: '', calMonth: '', schedMode: 'time', guideCat: '전체' }
   };
   var pending = null;          // {data,name,size,w,h}
@@ -176,6 +193,7 @@
       if (st.gemini && typeof st.gemini === 'object') {
         state.settings.gemini.key = st.gemini.key || '';
         if (st.gemini.model) state.settings.gemini.model = st.gemini.model;
+        if (st.gemini.defaultResponder) state.settings.gemini.defaultResponder = st.gemini.defaultResponder;
       }
       if (st.lock && st.lock.mode) state.settings.lock.mode = st.lock.mode;
     }
@@ -372,7 +390,11 @@
     if (msg.kind === 'system') {
       var wrap = document.createElement('div');
       wrap.className = 'msg system';
-      wrap.innerHTML = '<div class="sys">' + esc(msg.text) + '</div>';
+      var action = '';
+      if (msg.action === 'settings') {
+        action = '<button class="sys-act" type="button" data-msg-act="settings">설정 열기</button>';
+      }
+      wrap.innerHTML = '<div class="sys">' + esc(msg.text) + action + '</div>';
       return wrap;
     }
     var m = memberById(msg.senderId);
@@ -386,6 +408,13 @@
       bubble += '<img class="attached" alt="첨부 사진" src="' + esc(msg.image || msg.imageUrl) + '">';
     }
     if (msg.text) bubble += '<div>' + richText(msg.text) + '</div>';
+    if (msg.notes && msg.notes.length) {
+      bubble += '<div class="msg-notes">' + msg.notes.map(function (n, i) {
+        var kind = n.kind === '보고' ? 'report' : 'task';
+        var label = n.kind === '보고' ? '＋ 보고 등록' : '＋ 할 일 등록';
+        return '<button class="note-add" type="button" data-msg-act="' + kind + '" data-msg-id="' + esc(msg.id) + '" data-note-idx="' + i + '">' + label + '</button>';
+      }).join('') + '</div>';
+    }
     el.innerHTML =
       '<div class="msg-av">' + esc(emoji) + '</div>' +
       '<div class="msg-body">' +
@@ -509,10 +538,37 @@
     });
   }
 
+  /* ── 멘션 해석 (@전체·개별 AI) ───────────────────────────── */
+  function mentionRe(name) {
+    var parts = String(name || '').trim().split(/\s+/).map(reEsc);
+    return new RegExp('@\\s*' + parts.join('\\s*'), 'i');
+  }
+  function answerableIds() {
+    return state.members.filter(function (m) { return m && !m.owner; }).map(function (m) { return m.id; });
+  }
+  function defaultResponder() {
+    var v = (state.settings.gemini && state.settings.gemini.defaultResponder) || '';
+    if (v === 'all') return 'all';
+    var m = memberById(v);
+    return m && !m.owner ? v : '';
+  }
   function mentionTarget(text) {
-    if (!text) return null;
-    var t = text.toLowerCase();
-    if (/@\s?제미나이/.test(text) || /@\s?gemini/.test(t) || /^\s*제미나이\s*[야,，]/.test(text)) return 'gemini';
+    var raw = String(text == null ? '' : text).replace(/\s+/g, ' ');
+    if (!raw) return null;
+    if (/@\s*(전체|모두)/.test(raw) || /@\s*(all|everyone)\b/i.test(raw)) {
+      return { kind: 'all', ids: answerableIds() };
+    }
+    var ids = [];
+    state.members.forEach(function (m) {
+      if (!m || m.owner) return;
+      if (mentionRe(m.name).test(raw)) { ids.push(m.id); return; }
+      if (m.id === 'gemini' && /@\s*gemini\b/i.test(raw)) ids.push(m.id);
+      if (m.id === 'muse' && /@\s*muse\b/i.test(raw)) ids.push(m.id);
+      if (m.id === 'keyring' && /@\s*keyring\b/i.test(raw)) ids.push(m.id);
+    });
+    if (ids.length) return { kind: 'member', ids: ids };
+    var def = defaultResponder();
+    if (def) return { kind: def === 'all' ? 'all' : 'member', ids: def === 'all' ? answerableIds() : [def] };
     return null;
   }
 
@@ -535,18 +591,18 @@
     autoGrow();
     clearAttach();
     addMessage(msg);
-    if (mentionTarget(text) === 'gemini') askGemini(text);
+    respondTo(text);
   }
 
-  function showTyping() {
+  function showTyping(m) {
     removeTyping();
     var wrap = document.createElement('div');
     wrap.className = 'msg';
-    var m = memberById('gemini');
+    m = m || memberById('gemini') || { name: '제미나이', emoji: '✨', role: '무료 API 자동응답' };
     wrap.innerHTML =
-      '<div class="msg-av">' + esc((m && m.emoji) || '✨') + '</div>' +
-      '<div class="msg-body"><div class="msg-head"><span class="msg-name">' + esc((m && m.name) || '제미나이') + '</span>' +
-      '<span class="msg-role">무료 API 자동응답</span></div>' +
+      '<div class="msg-av">' + esc(m.emoji || '✨') + '</div>' +
+      '<div class="msg-body"><div class="msg-head"><span class="msg-name">' + esc(m.name) + '</span>' +
+      '<span class="msg-role">Gemini 페르소나 · 답 준비 중</span></div>' +
       '<div class="bubble"><div class="typing"><i></i><i></i><i></i></div></div></div>';
     typingEl = wrap;
     var box = $('#messages');
@@ -559,71 +615,127 @@
 
   function geminiKey() { return (state.settings.gemini && state.settings.gemini.key || '').trim(); }
 
-  function askGemini(userText) {
-    var key = geminiKey();
-    if (!key) {
-      if (Date.now() - hintShownAt > 20000) {
-        hintShownAt = Date.now();
-        addMessage({
-          id: uid(), kind: 'system',
-          text: '제미나이를 쓰려면 ⚙️ 연동 설정에서 무료 Gemini API 키를 넣어 주세요',
-          ts: Date.now()
-        }, { noRemote: true });
-      }
-      return;
-    }
-    showTyping();
-    var model = (state.settings.gemini && state.settings.gemini.model) || 'gemini-2.5-flash';
-    callGemini(model, key, userText).catch(function (err) {
-      if (err && err.fallback && model !== 'gemini-2.0-flash') {
-        return callGemini('gemini-2.0-flash', key, userText);
-      }
-      throw err;
-    }).then(function (answer) {
+  var aiQueue = [], aiBusy = false, keyHintAt = 0;
+
+  function respondTo(userText) {
+    var target = mentionTarget(userText);
+    if (!target || !target.ids.length) return;
+    if (!geminiKey()) { showKeyGuide(target); return; }
+    target.ids.forEach(function (id) {
+      aiQueue.push({ id: id, text: userText, group: target.kind === 'all' });
+    });
+    pumpAi();
+  }
+
+  function showKeyGuide(target) {
+    var names = target.ids.map(function (id) { return memberById(id); }).filter(Boolean)
+      .map(function (m) { return m.name; }).join('·');
+    var who = target.kind === 'all' ? '부른 AI들' : (names || '부른 AI');
+    var text = who + '에게 답할 Gemini API 키가 아직 없어요 · 설정 → Gemini 무료 API 키를 넣으면 바로 응답합니다';
+    keyHintAt = Date.now();
+    addMessage({ id: uid(), kind: 'system', action: 'settings', text: text, ts: Date.now() }, { noRemote: true });
+  }
+
+  function pumpAi() {
+    if (aiBusy || !aiQueue.length) return;
+    aiBusy = true;
+    var job = aiQueue.shift();
+    var m = memberById(job.id) || { id: job.id, name: job.id, emoji: '🤖', part: '', role: '' };
+    showTyping(m);
+    callPersona(m, job).then(function (answer) {
       removeTyping();
-      setGeminiOnline();
-      addMessage({
-        id: uid(), senderId: 'gemini', senderName: '제미나이', senderRole: '무료 API 자동응답', emoji: '✨',
-        text: answer, ts: Date.now()
-      });
+      setMemberOnline(m);
+      addAiReply(m, job, answer);
     }).catch(function (err) {
       removeTyping();
-      var reason = (err && err.message) || '응답을 받지 못했어요.';
+      if (err && err.status === 429) aiQueue = [];
       addMessage({
-        id: uid(), kind: 'system', text: '제미나이 응답 실패 · ' + reason, ts: Date.now()
+        id: uid(), kind: 'system',
+        text: m.name + ' 응답 실패 · ' + ((err && err.message) || '응답을 받지 못했어요.'),
+        ts: Date.now()
       }, { noRemote: true });
+    }).then(function () {
+      aiBusy = false;
+      if (aiQueue.length) setTimeout(pumpAi, 180);
     });
   }
 
-  function setGeminiOnline() {
-    var m = memberById('gemini');
-    if (!m) return;
-    m.status = 'online';
-    m.lastSeen = Date.now();
+  function personaPrompt(m, group) {
+    var base = PERSONA[m.id] || ((m.role || '회의실 비서') + ' 역할.');
+    return [
+      '너는 이예나님의 비서 회의실에서 "' + m.name + '" 역할을 연기하는 Gemini 페르소나다.',
+      '"' + m.name + '"은(는) ' + base,
+      '예나님은 네이버 블로그 제휴 마케팅(여행 블로그 2개·리빙/건강·경제)과 릴스·핫딜 콘텐츠를 직접 운영한다.',
+      group ? '지금은 @전체 소환에 여러 역할이 차례로 답하는 중이다. 네 담당 한 가지만 짧게 답한다.' : '',
+      PERSONA_COMMON,
+      '너는 실제 피클·뮤즈 서비스 본체가 아니고, 예나님이 설정한 Gemini API 키로 이 역할을 흉내 내는 응답이다. 필요하면 한 줄로 밝힌다.'
+    ].filter(Boolean).join(' ');
+  }
+
+  /* 여러 역할이 같은 대화를 보되, model/user가 번갈아야 하는 제약을 피해 한 턴으로 묶는다. */
+  function personaContents(id) {
+    var list = state.messages.filter(function (mm) {
+      return !mm.kind && mm.text && (mm.senderId === 'yena' || mm.senderId === id);
+    }).slice(-8);
+    if (!list.length) return [{ role: 'user', parts: [{ text: '(지금 지시에 답해줘)' }] }];
+    var lines = list.map(function (mm) {
+      return (mm.senderId === 'yena' ? '예나: ' : '나: ') + String(mm.text).slice(0, 1500);
+    });
+    return [{ role: 'user', parts: [{ text: '[최근 대화]\n' + lines.join('\n') + '\n\n위 대화의 마지막 예나 지시에 네 역할로 답해줘.' }] }];
+  }
+
+  function callPersona(m, job) {
+    var key = geminiKey();
+    var model = (state.settings.gemini && state.settings.gemini.model) || 'gemini-2.5-flash';
+    var sys = personaPrompt(m, job.group);
+    var contents = personaContents(m.id);
+    return callGemini(model, key, null, sys, contents).catch(function (err) {
+      if (err && err.fallback && model !== 'gemini-2.0-flash') {
+        return callGemini('gemini-2.0-flash', key, null, sys, contents);
+      }
+      throw err;
+    });
+  }
+
+  function extractNotes(text) {
+    var notes = [];
+    String(text || '').split(/\n+/).forEach(function (line) {
+      var mm = line.match(/^\s*(?:[-•*]\s*)?(할\s*일|보고)\s*[:：]\s*(.+)$/);
+      if (mm) notes.push({ kind: mm[1].replace(/\s+/g, ''), text: mm[2].trim().slice(0, 140) });
+    });
+    return notes;
+  }
+
+  function addAiReply(m, job, answer) {
+    addMessage({
+      id: uid(),
+      senderId: m.id, senderName: m.name,
+      senderRole: 'Gemini 페르소나 · ' + (m.part || m.role || ''),
+      emoji: m.emoji || '🤖',
+      text: answer, ai: true, group: !!job.group,
+      notes: extractNotes(answer),
+      ts: Date.now()
+    });
+  }
+
+  function setMemberOnline(m) {
+    var live = memberById(m && m.id);
+    if (!live) return;
+    live.status = 'online';
+    live.lastSeen = Date.now();
     saveMembers();
     renderAgents();
   }
 
-  function geminiHistory() {
-    var list = state.messages.filter(function (m) {
-      return !m.kind && (m.senderId === 'yena' || m.senderId === 'gemini') && m.text;
-    }).slice(-10);
-    var contents = list.map(function (m) {
-      return { role: m.senderId === 'gemini' ? 'model' : 'user', parts: [{ text: String(m.text).slice(0, 4000) }] };
-    });
-    if (!contents.length || contents[contents.length - 1].role !== 'user') {
-      contents.push({ role: 'user', parts: [{ text: '(회의실 근황을 한 줄로 알려줘)' }] });
-    }
-    return contents;
-  }
+  function setGeminiOnline() { setMemberOnline(memberById('gemini')); }
 
-  function callGemini(model, key, userText) {
+  function callGemini(model, key, userText, sysPrompt, contents) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 45000) : null;
     var body = {
-      system_instruction: { parts: [{ text: SYS_PROMPT }] },
-      contents: geminiHistory(),
-      generationConfig: { temperature: 0.7, maxOutputTokens: 1400 }
+      system_instruction: { parts: [{ text: sysPrompt || SYS_PROMPT }] },
+      contents: contents || [{ role: 'user', parts: [{ text: String(userText || '(지금 지시에 답해줘)').slice(0, 4000) }] }],
+      generationConfig: { temperature: 0.7, maxOutputTokens: 600 }
     };
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) +
       ':generateContent?key=' + encodeURIComponent(key);
@@ -1107,6 +1219,17 @@
     if ($('#sbKey')) $('#sbKey').value = (s.supabase && s.supabase.key) || '';
     if ($('#gmKey')) $('#gmKey').value = (s.gemini && s.gemini.key) || '';
     if ($('#gmModel')) $('#gmModel').value = (s.gemini && s.gemini.model) || 'gemini-2.5-flash';
+    var defSel = $('#gmDefaultResponder');
+    if (defSel) {
+      var cur = (s.gemini && s.gemini.defaultResponder) || '';
+      defSel.innerHTML = '<option value="">답하지 않음 (멘션한 AI만)</option>' +
+        state.members.filter(function (m) { return m && !m.owner; }).map(function (m) {
+          return '<option value="' + esc(m.id) + '">' + esc(m.name + ' 단독') + '</option>';
+        }).join('') +
+        '<option value="all">@전체처럼 모든 AI</option>';
+      defSel.value = cur;
+      if (defSel.value !== cur) defSel.value = '';
+    }
     if ($('#sqlText')) $('#sqlText').textContent = SQL_TEXT;
   }
 
@@ -1280,6 +1403,125 @@
     reader.readAsText(file);
   }
 
+  /* ── 음성 입력 (마이크) ─────────────────────────────────── */
+  var VOICE_LS = 'sr.voice.v1';
+  var voice = { auto: true, rec: null, listening: false, base: '', finalText: '', interim: '', spoke: false };
+
+  function voiceSR() { return window.SpeechRecognition || window.webkitSpeechRecognition || null; }
+  function loadVoicePrefs() {
+    var v = readJSON(VOICE_LS, null);
+    if (v && typeof v.autoSend === 'boolean') voice.auto = v.autoSend;
+    var cb = $('#voiceAutoSend');
+    if (cb) cb.checked = voice.auto;
+  }
+  function saveVoicePrefs() { writeJSON(VOICE_LS, { autoSend: voice.auto }); }
+  function setVoiceState(text, live) {
+    var el = $('#voiceState');
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('is-live', !!live);
+  }
+  function setMicListening(on) {
+    voice.listening = !!on;
+    var btn = $('#btnMic');
+    if (!btn) return;
+    btn.classList.toggle('is-listening', !!on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.title = on ? '듣는 중 · 누르면 멈춤' : '음성으로 말하기';
+    btn.setAttribute('aria-label', on ? '음성 입력 멈추기' : '음성으로 말하기');
+  }
+  function voiceErrorText(code) {
+    if (code === 'not-allowed' || code === 'service-not-allowed') return '마이크 권한이 꺼져 있어요. 주소창 자물쇠 → 마이크 허용으로 바꿔 주세요.';
+    if (code === 'no-speech') return '아무 말도 들리지 않았어요. 다시 눌러 말해 주세요.';
+    if (code === 'audio-capture') return '마이크를 찾지 못했어요. 기기 마이크를 확인해 주세요.';
+    if (code === 'network') return '음성 인식 서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
+    return '';
+  }
+  function stopVoice() { if (voice.rec) { try { voice.rec.stop(); } catch (e) { /* noop */ } } }
+
+  function startVoice() {
+    if (voice.listening) { stopVoice(); return; }
+    var SR = voiceSR();
+    if (!SR) {
+      toast('이 브라우저는 음성 입력을 지원하지 않아요. 안드로이드 크롬이나 PC 크롬에서 열어 주세요.', 'err');
+      setVoiceState('음성 입력 미지원 · 안드로이드·PC 크롬에서 열어 주세요', false);
+      return;
+    }
+    var ta = $('#input');
+    if (!ta) return;
+    if (voice.rec) { try { voice.rec.abort(); } catch (e) { /* noop */ } voice.rec = null; }
+    var rec;
+    try { rec = new SR(); } catch (e) { toast('음성 입력을 시작하지 못했어요.', 'err'); return; }
+    rec.lang = 'ko-KR';
+    rec.continuous = false;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    voice.rec = rec;
+    voice.base = ta.value.replace(/\s*$/, '');
+    voice.finalText = ''; voice.interim = ''; voice.spoke = false;
+    rec.onstart = function () {
+      setMicListening(true);
+      setVoiceState('🔴 듣는 중… 말이 끝나면 ' + (voice.auto ? '바로 전송' : '입력창에 넣어 둠'), true);
+    };
+    rec.onresult = function (ev) {
+      var fin = '', inter = '';
+      for (var i = (ev && ev.resultIndex) || 0; i < ev.results.length; i++) {
+        var r = ev.results[i];
+        var t = (r[0] && r[0].transcript) || '';
+        if (r.isFinal) fin += t; else inter += t;
+      }
+      if (fin) voice.finalText += fin;
+      voice.interim = inter;
+      var said = (voice.finalText + ' ' + inter).trim();
+      if (said) { voice.spoke = true; ta.value = (voice.base ? voice.base + ' ' : '') + said; }
+      autoGrow(); syncSendState();
+      setVoiceState(inter ? '🔴 듣는 중… ' + inter : '🔴 듣는 중…', true);
+    };
+    rec.onerror = function (ev) {
+      var code = (ev && ev.error) || '';
+      voice.spoke = false;
+      var msg = voiceErrorText(code);
+      if (msg) toast(msg, 'err');
+      setVoiceState(code === 'aborted' ? '음성 입력을 멈췄어요' : (msg || '음성 입력을 마치지 못했어요 (' + code + ')'), false);
+    };
+    rec.onend = function () { finishVoice(); };
+    try { rec.start(); setMicListening(true); }
+    catch (e) { voice.rec = null; setMicListening(false); toast('음성 입력을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.', 'err'); }
+  }
+
+  function finishVoice() {
+    var ta = $('#input');
+    voice.rec = null;
+    setMicListening(false);
+    var spoke = voice.spoke && ta && ta.value.trim();
+    voice.spoke = false;
+    if (!spoke) { setVoiceState('🎙️ 마이크를 누르고 말해 보세요', false); return; }
+    if (voice.auto) {
+      setVoiceState('🎙️ 말한 내용을 보냈어요', false);
+      syncSendState();
+      send();
+    } else {
+      setVoiceState('🎙️ 입력창에 넣었어요 · 확인하고 보내기', false);
+      try { ta.focus(); } catch (e) { /* noop */ }
+    }
+  }
+
+  function initVoiceUI() {
+    loadVoicePrefs();
+    var btn = $('#btnMic');
+    if (btn) btn.addEventListener('click', startVoice);
+    var cb = $('#voiceAutoSend');
+    if (cb) cb.addEventListener('change', function () {
+      voice.auto = !!cb.checked;
+      saveVoicePrefs();
+      toast(voice.auto ? '말 끝나면 바로 전송해요.' : '말 끝나면 입력창에 넣어 둬요.');
+    });
+    if (!voiceSR()) {
+      if (btn) btn.classList.add('is-unsupported');
+      setVoiceState('이 브라우저는 음성 입력 미지원 · 안드로이드·PC 크롬에서 열어 주세요', false);
+    }
+  }
+
   /* ── 이벤트 연결 ─────────────────────────────────────────── */
   function wire() {
     // 탭
@@ -1326,6 +1568,20 @@
       if (!chip) return;
       insertMention(chip.getAttribute('data-mention'));
     });
+
+    // 메시지 안의 버튼 (설정 열기 · 할 일/보고 등록)
+    var msgBox = $('#messages');
+    if (msgBox) msgBox.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-msg-act]');
+      if (!b) return;
+      var act = b.getAttribute('data-msg-act');
+      if (act === 'settings') { openModal('settingsModal'); return; }
+      if (act === 'task' || act === 'report') {
+        registerNote(b.getAttribute('data-msg-id'), Number(b.getAttribute('data-note-idx')), act);
+      }
+    });
+
+    initVoiceUI();
 
     // 입력
     var ta = $('#input');
@@ -1446,6 +1702,12 @@
     if (gmModel) gmModel.addEventListener('change', function () {
       state.settings.gemini.model = gmModel.value;
       saveSettings();
+    });
+    var gmDef = $('#gmDefaultResponder');
+    if (gmDef) gmDef.addEventListener('change', function () {
+      state.settings.gemini.defaultResponder = gmDef.value;
+      saveSettings();
+      toast(gmDef.value ? '멘션 없이 보낸 지시에도 답하게 설정했어요.' : '멘션한 AI만 답해요.');
     });
 
     var copySql = $('#btnCopySql');
@@ -1806,6 +2068,38 @@
     var done = state.tasks.filter(function (t) { return t.status === 'done'; }).length;
     return { total: total, done: done, open: total - done, cats: state.cats.length };
   }
+  /* AI 답장의 할 일·보고를 비서실 보드로 연결 */
+  function msgById(id) {
+    for (var i = 0; i < state.messages.length; i++) if (state.messages[i].id === id) return state.messages[i];
+    return null;
+  }
+  function catForMember(memberId) {
+    for (var i = 0; i < state.cats.length; i++) {
+      if ((state.cats[i].members || []).indexOf(memberId) >= 0) return state.cats[i];
+    }
+    return state.cats[0] || null;
+  }
+  function registerNote(msgId, idx, kind) {
+    var msg = msgById(msgId);
+    var note = msg && msg.notes && msg.notes[idx];
+    if (!note) { toast('등록할 내용을 찾지 못했어요.', 'err'); return; }
+    var cat = catForMember(msg.senderId);
+    if (!cat) { toast('비서실 현황에 파트가 없어요. 파트를 먼저 만들어 주세요.', 'err'); return; }
+    if (kind === 'report') {
+      cat.reports = cat.reports || [];
+      cat.reports.unshift({ id: uid(), text: note.text, ts: Date.now() });
+      saveCats();
+      renderOffice();
+      toast(cat.name + ' 보드 보고에 등록했어요.');
+      return;
+    }
+    state.ui.catId = cat.id;
+    writeJSON(LS.ui, state.ui);
+    openTaskModal(null, 'ai');
+    if ($('#tTitle')) $('#tTitle').value = note.text.slice(0, 70);
+    fillMemberSelect($('#tMember'), msg.senderId);
+  }
+
   function memberChip(mid) {
     var m = memberById(mid);
     if (!m) return '';

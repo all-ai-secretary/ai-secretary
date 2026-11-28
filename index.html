@@ -111,6 +111,7 @@
           <div class="room-title">
             <h1>회의실</h1>
             <p id="roomSub">예나 · 피클 천재 · 피클 단단히 · 제미나이 · 뮤즈 · 키링이 한 화면에서</p>
+            <p class="room-note">AI 답장은 설정에 넣은 <b>Gemini API 키</b>로 각 역할 페르소나가 답하는 것이고, 실제 피클·뮤즈 서비스와 직접 통신하지 않아요.</p>
           </div>
           <div class="room-actions">
             <button class="ghost-btn" id="btnJumpToday" title="최근 메시지로">↓ 최근</button>
@@ -124,6 +125,8 @@
             <button class="chip" data-mention="전체">@전체</button>
             <button class="chip" data-mention="피클 천재">@피클 천재</button>
             <button class="chip" data-mention="피클 단단히">@피클 단단히</button>
+            <button class="chip" data-mention="뮤즈">@뮤즈</button>
+            <button class="chip" data-mention="키링">@키링</button>
             <button class="chip" data-mention="제미나이">@제미나이</button>
           </div>
 
@@ -141,13 +144,24 @@
               <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M20 11.5 12.6 19a4.6 4.6 0 0 1-6.5-6.5l7.6-7.6a3 3 0 0 1 4.3 4.3l-7.5 7.5a1.5 1.5 0 0 1-2.1-2.1l6.9-6.9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
             <textarea id="input" rows="1" placeholder="메시지 입력 · @로 비서 부르기" aria-label="메시지 입력"></textarea>
+            <button class="mic-btn" id="btnMic" type="button" title="음성으로 말하기" aria-label="음성으로 말하기" aria-pressed="false">
+              <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3.5a3.1 3.1 0 0 1 3.1 3.1v5.2a3.1 3.1 0 0 1-6.2 0V6.6A3.1 3.1 0 0 1 12 3.5Z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5.8 11.4a6.2 6.2 0 0 0 12.4 0M12 17.6V21M8.9 21h6.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
             <button class="send-btn" id="btnSend" title="보내기 (Enter)">
               <span>보내기</span>
               <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 12 20 4l-4 8 4 8z" fill="currentColor"/></svg>
             </button>
           </div>
+          <div class="voice-bar">
+            <label class="voice-auto" title="음성 인식이 끝나면 바로 전송">
+              <input type="checkbox" id="voiceAutoSend" checked />
+              <span>말 끝나면 바로 전송</span>
+            </label>
+            <span class="voice-state" id="voiceState" aria-live="polite">🎙️ 마이크를 누르고 말해 보세요</span>
+          </div>
           <input type="file" id="fileInput" accept="image/*" hidden />
-          <p class="composer-hint">Enter 전송 · Shift+Enter 줄바꿈 · <b>@제미나이</b>를 부르면 무료 Gemini가 답해요</p>
+          <p class="composer-hint">Enter 전송 · Shift+Enter 줄바꿈 · <b>@전체·@뮤즈·@키링</b>처럼 부르면 그 역할이 답해요</p>
+          <p class="composer-note">AI 답장은 설정한 Gemini API 키로 역할별 페르소나가 답하며, 실제 피클·뮤즈 서비스 본체와 통신하지 않아요.</p>
         </div>
       </section>
 
@@ -334,7 +348,7 @@
           <h3>Gemini API Key <span class="pill-soft">무료</span></h3>
           <span class="state-badge" id="gmState">키 없음</span>
         </div>
-        <p class="hint">Google AI Studio에서 무료 키를 발급해 넣으면 <b>@제미나이</b>가 회의실에서 바로 답합니다. 키는 이 브라우저(localStorage)에만 저장되고 다른 곳으로 보내지 않아요.</p>
+        <p class="hint">Google AI Studio에서 무료 키를 발급해 넣으면 <b>@제미나이·@뮤즈·@키링·@피클 천재·@피클 단단히</b>와 <b>@전체</b> 소환에 역할별로 답합니다. 키는 이 브라우저(localStorage)에만 저장되고 다른 곳으로 보내지 않아요.</p>
         <label class="field">
           <span>API Key</span>
           <input id="gmKey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false" />
@@ -346,6 +360,13 @@
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           </select>
         </label>
+        <label class="field">
+          <span>지목 없이 보내면 답할 AI</span>
+          <select id="gmDefaultResponder">
+            <option value="">답하지 않음 (멘션한 AI만)</option>
+          </select>
+        </label>
+        <p class="hint tiny">@전체·@모두를 부르면 역할별 AI가 차례로 짧게 답해요. 답장은 이 키로 각 역할의 말투를 흉내 내는 Gemini 응답이며, 실제 피클·뮤즈 서비스 본체와 통신하지 않습니다.</p>
         <p class="hint tiny">발급: <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/app/apikey ↗</a></p>
       </section>
 
