@@ -1,5 +1,5 @@
 /* 비서 통합 회의실 · 서비스 워커 (설치형 PWA + 오프라인 껍데기) */
-var CACHE = 'secretary-room-v2';
+var CACHE = 'secretary-room-v3';
 var ASSETS = [
   './',
   './index.html',

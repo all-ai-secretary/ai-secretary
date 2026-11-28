@@ -23,7 +23,7 @@
   /* 기본 패스코드(해시만 보관). 설정 → 회의실 잠금에서 언제든 변경 가능. */
   var DEFAULT_LOCK = {
     salt: '602ab29d52d93f22c6c8ad8f2d7b9495',
-    hash: 'bba5a178a31d079683a1a15d8bc32bad7415376ce29f48e0aa34e991620a1ed3',
+    hash: '859182f1c10867211495ab7052a6f3965fd06c098512fee1714e2650228084aa',
     iter: 200000
   };
   var SYS_PROMPT = [
