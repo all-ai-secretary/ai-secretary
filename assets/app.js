@@ -246,7 +246,7 @@
       { id: uid() + 's1', kind: 'system', text: '회의실이 열렸어요 · 예나님 전용', ts: now - 6 * 60000 },
       {
         id: uid() + 's2', senderId: 'jini', senderName: '피클 천재', senderRole: '메인 비서 · 블로그/릴스/조사', emoji: '🥒',
-        text: '예나님, 회의실 세팅 끝났어요. 왼쪽에서 멤버를 누르거나 @멘션으로 부르시면 돼요.\n위 탭에서 🎬 릴스 스튜디오와 🔥 핫딜도 창을 옮기지 않고 바로 열려요.',
+        text: '예나님, 회의실 세팅 끝났어요. 왼쪽에서 멤버를 누르거나 이름만 불러 주셔도 돼요("뮤즈야", "전체").\n위 탭에서 🎬 릴스 스튜디오와 🔥 핫딜도 창을 옮기지 않고 바로 열려요.',
         ts: now - 5 * 60000
       },
       {
@@ -537,10 +537,30 @@
     });
   }
 
-  /* ── 멘션 해석 (@전체·개별 AI) ───────────────────────────── */
+  /* ── 멘션 해석 (@전체·개별 AI · @ 없이 이름만 불러도) ─────── */
+  var ALL_CALL_WORDS = ['전체', '모두', '전원', '다들', '비서들'];
+  var ALL_CALL_TAIL = '야|아|님|들|한테서|한테|에게|께서|가|이|은|는|도|만|랑|에서|부터|서';
+  var NAME_TAIL = '야|아|님|씨|한테서|한테|에게|께서|께|가|이|은|는|도|만|랑|와|과|에서|부터|서';
+  var BARE_ALIAS = { jini: ['천재'], dandan: ['단단히'] };
+
   function mentionRe(name) {
     var parts = String(name || '').trim().split(/\s+/).map(reEsc);
     return new RegExp('@\\s*' + parts.join('\\s*'), 'i');
+  }
+
+  /* @ 없이 부른 이름 — 앞은 한글·영문·숫자에 붙지 않고, 뒤는 호칭·조사/공백·문장부호/끝일 때만 소환 */
+  function bareRe(name, tail) {
+    var parts = String(name || '').trim().split(/\s+/).map(reEsc);
+    return new RegExp(
+      '(^|[^가-힣A-Za-z0-9])(' + parts.join('\\s*') + ')(?=$|[\\s,.!?~…·\\/"\'()\\[\\]{}<>:;]|(?:(?:' + tail + ')+)(?![가-힣]))',
+      'g'
+    );
+  }
+  function bareIndex(name, tail, raw) {
+    if (!name) return -1;
+    var re = bareRe(name, tail);
+    var m = re.exec(raw);
+    return m ? m.index + (m[1] ? m[1].length : 0) : -1;
   }
   function answerableIds() {
     return state.members.filter(function (m) { return m && !m.owner; }).map(function (m) { return m.id; });
@@ -552,9 +572,11 @@
     return m && !m.owner ? v : '';
   }
   function mentionTarget(text) {
-    var raw = String(text == null ? '' : text).replace(/\s+/g, ' ');
+    var raw = String(text == null ? '' : text).replace(/\s+/g, ' ').trim();
     if (!raw) return null;
-    if (/@\s*(전체|모두)/.test(raw) || /@\s*(all|everyone)\b/i.test(raw)) {
+
+    // 1) @ 형식 (기존 그대로)
+    if (/@\s*(전체|모두|전원|다들|비서들)/.test(raw) || /@\s*(all|everyone)\b/i.test(raw)) {
       return { kind: 'all', ids: answerableIds() };
     }
     var ids = [];
@@ -566,6 +588,34 @@
       if (m.id === 'keyring' && /@\s*keyring\b/i.test(raw)) ids.push(m.id);
     });
     if (ids.length) return { kind: 'member', ids: ids };
+
+    // 2) @ 없이 이름만 부른 경우 — 설정 안내("제미나이 키")는 소환에서 뺀다
+    var bareRaw = raw.replace(/제미나이\s*(?:API\s*)?키/g, function (s) {
+      return new Array(s.length + 1).join('·');
+    });
+    var allAt = -1;
+    ALL_CALL_WORDS.forEach(function (w) {
+      var i = bareIndex(w, ALL_CALL_TAIL, bareRaw);
+      if (i >= 0 && (allAt < 0 || i < allAt)) allAt = i;
+    });
+    if (allAt >= 0) return { kind: 'all', ids: answerableIds() };
+
+    var hits = [];
+    state.members.forEach(function (m) {
+      if (!m || m.owner || !m.name) return;
+      var best = -1;
+      [m.name].concat(BARE_ALIAS[m.id] || []).forEach(function (alias) {
+        var i = bareIndex(alias, NAME_TAIL, bareRaw);
+        if (i >= 0 && (best < 0 || i < best)) best = i;
+      });
+      if (best >= 0) hits.push({ id: m.id, at: best });
+    });
+    if (hits.length) {
+      hits.sort(function (a, b) { return a.at - b.at; });
+      return { kind: 'member', ids: hits.map(function (h) { return h.id; }) };
+    }
+
+    // 3) 아무도 부르지 않았으면 설정의 기본 응답자
     var def = defaultResponder();
     if (def) return { kind: def === 'all' ? 'all' : 'member', ids: def === 'all' ? answerableIds() : [def] };
     return null;
@@ -1219,11 +1269,11 @@
     var defSel = $('#gmDefaultResponder');
     if (defSel) {
       var cur = (s.gemini && s.gemini.defaultResponder) || '';
-      defSel.innerHTML = '<option value="">답하지 않음 (멘션한 AI만)</option>' +
+      defSel.innerHTML = '<option value="">답하지 않음 (부른 AI만)</option>' +
         state.members.filter(function (m) { return m && !m.owner; }).map(function (m) {
           return '<option value="' + esc(m.id) + '">' + esc(m.name + ' 단독') + '</option>';
         }).join('') +
-        '<option value="all">@전체처럼 모든 AI</option>';
+        '<option value="all">전체처럼 모든 AI</option>';
       defSel.value = cur;
       if (defSel.value !== cur) defSel.value = '';
     }
@@ -1704,7 +1754,7 @@
     if (gmDef) gmDef.addEventListener('change', function () {
       state.settings.gemini.defaultResponder = gmDef.value;
       saveSettings();
-      toast(gmDef.value ? '멘션 없이 보낸 지시에도 답하게 설정했어요.' : '멘션한 AI만 답해요.');
+      toast(gmDef.value ? '이름 없이 보낸 지시에도 답하게 설정했어요.' : '부른 AI만 답해요.');
     });
 
     var copySql = $('#btnCopySql');
