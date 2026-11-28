@@ -3,7 +3,7 @@
 #   gh repo create hotdeal-today/secretary-room → push → GitHub Pages 활성화 → 상태 확인
 set -euo pipefail
 
-OWNER_REPO="hotdeal-today/secretary-room"
+OWNER_REPO="all-ai-secretary/ai-secretary"
 BRANCH="main"
 cd "$(dirname "$0")"
 
@@ -51,4 +51,4 @@ for i in $(seq 1 24); do
   sleep 10
 done
 
-echo "✔ https://hotdeal-today.github.io/secretary-room/"
+echo "✔ https://all-ai-secretary.github.io/ai-secretary/"
