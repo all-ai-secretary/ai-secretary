@@ -165,7 +165,6 @@
   };
   var pending = null;          // {data,name,size,w,h}
   var typingEl = null;
-  var hintShownAt = 0;
   var pollTimer = null;
   var ws = null, wsHb = null;
   var lockTries = { n: 0, until: 0 };
@@ -615,7 +614,7 @@
 
   function geminiKey() { return (state.settings.gemini && state.settings.gemini.key || '').trim(); }
 
-  var aiQueue = [], aiBusy = false, keyHintAt = 0;
+  var aiQueue = [], aiBusy = false;
 
   function respondTo(userText) {
     var target = mentionTarget(userText);
@@ -632,7 +631,6 @@
       .map(function (m) { return m.name; }).join('·');
     var who = target.kind === 'all' ? '부른 AI들' : (names || '부른 AI');
     var text = who + '에게 답할 Gemini API 키가 아직 없어요 · 설정 → Gemini 무료 API 키를 넣으면 바로 응답합니다';
-    keyHintAt = Date.now();
     addMessage({ id: uid(), kind: 'system', action: 'settings', text: text, ts: Date.now() }, { noRemote: true });
   }
 
@@ -727,7 +725,6 @@
     renderAgents();
   }
 
-  function setGeminiOnline() { setMemberOnline(memberById('gemini')); }
 
   function callGemini(model, key, userText, sysPrompt, contents) {
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;

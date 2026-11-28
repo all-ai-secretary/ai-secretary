@@ -3,8 +3,8 @@
 예나님 전용 워크스페이스. **회의실 · 비서실 현황(파트 보드) · 데일리 스케줄 · 지침 공유방 · 릴스 스튜디오 · 핫딜**을
 한 화면에서 오가는 정적 웹앱입니다. 빌드 도구 없음(순수 HTML/CSS/JS), GitHub Pages + PWA 지원.
 
-- 배포 주소(예정): https://hotdeal-today.github.io/secretary-room/
-- 저장소: `hotdeal-today/secretary-room`
+- 배포 주소: https://all-ai-secretary.github.io/ai-secretary/
+- 저장소: `all-ai-secretary/ai-secretary`
 
 ## 구성
 
