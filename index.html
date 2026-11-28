@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>비서 통합 회의실 · SECRETARY ROOM</title>
-<meta name="description" content="예나님 전용 비서 통합 회의실 — 회의실·릴스 스튜디오·핫딜을 한 화면에서." />
+<meta name="description" content="예나님 전용 비서 통합 회의실 — 회의실·비서실 현황·데일리 스케줄·지침 공유방·릴스 스튜디오·핫딜을 한 화면에서." />
 <meta name="theme-color" content="#0a0b0e" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
@@ -29,7 +29,7 @@
 
     <form class="lock-form" id="lockForm" autocomplete="off" novalidate>
       <div class="lock-input-wrap" id="lockPassWrap">
-        <input class="lock-input" id="lockPass" type="password" inputmode="numeric" maxlength="32"
+        <input class="lock-input" id="lockPass" type="password" inputmode="text" maxlength="32"
                placeholder="패스코드" aria-label="패스코드" autocomplete="current-password" />
       </div>
       <div class="lock-auth-fields" id="lockAuthFields" hidden>
@@ -67,9 +67,12 @@
     </a>
 
     <nav class="tabs" id="tabs" role="tablist" aria-label="워크스페이스 탭">
-      <button class="tab is-active" role="tab" aria-selected="true" data-view="room"><span class="tab-ico">💬</span><span class="tab-label">회의실</span></button>
-      <button class="tab" role="tab" aria-selected="false" data-view="studio"><span class="tab-ico">🎬</span><span class="tab-label">릴스 스튜디오</span></button>
-      <button class="tab" role="tab" aria-selected="false" data-view="deal"><span class="tab-ico">🔥</span><span class="tab-label">핫딜</span></button>
+      <button class="tab is-active" role="tab" aria-selected="true" data-view="room"><span class="tab-ico">💬</span><span class="tab-label">회의실</span><span class="tab-label short">회의실</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="office"><span class="tab-ico">🏢</span><span class="tab-label">비서실 현황</span><span class="tab-label short">비서실</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="schedule"><span class="tab-ico">📅</span><span class="tab-label">데일리 스케줄</span><span class="tab-label short">스케줄</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="guide"><span class="tab-ico">📘</span><span class="tab-label">지침 공유방</span><span class="tab-label short">지침</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="studio"><span class="tab-ico">🎬</span><span class="tab-label">릴스 스튜디오</span><span class="tab-label short">릴스</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-view="deal"><span class="tab-ico">🔥</span><span class="tab-label">핫딜</span><span class="tab-label short">핫딜</span></button>
     </nav>
 
     <div class="top-actions">
@@ -107,7 +110,7 @@
         <div class="room-head">
           <div class="room-title">
             <h1>회의실</h1>
-            <p id="roomSub">예나 · 피클 천재 · 피클 단단히 · 제미나이가 한 화면에서</p>
+            <p id="roomSub">예나 · 피클 천재 · 피클 단단히 · 제미나이 · 뮤즈 · 키링이 한 화면에서</p>
           </div>
           <div class="room-actions">
             <button class="ghost-btn" id="btnJumpToday" title="최근 메시지로">↓ 최근</button>
@@ -145,6 +148,106 @@
           </div>
           <input type="file" id="fileInput" accept="image/*" hidden />
           <p class="composer-hint">Enter 전송 · Shift+Enter 줄바꿈 · <b>@제미나이</b>를 부르면 무료 Gemini가 답해요</p>
+        </div>
+      </section>
+
+      <!-- ── 비서실 현황 ──────────────────────────────────────── -->
+      <section class="view view-office" id="view-office" role="tabpanel" aria-label="비서실 현황">
+        <div class="pane-head">
+          <div class="pane-title">
+            <h1>비서실 현황</h1>
+            <p>파트별 할 일·완료·미완료 · 카드를 누르면 보드가 열려요</p>
+          </div>
+          <div class="pane-tools">
+            <span class="stat-pill" id="officeStats">—</span>
+            <button class="ghost-btn" id="btnAddAgent2">＋ 담당자 추가</button>
+            <button class="ghost-btn" id="btnAddCat">＋ 카테고리 추가</button>
+          </div>
+        </div>
+        <div class="pane-body office-body">
+          <div class="office-floor" aria-hidden="true"></div>
+          <div class="office-scroll">
+            <div class="cat-grid" id="catGrid"></div>
+          </div>
+
+          <aside class="office-detail" id="officeDetail" hidden aria-label="파트 보드">
+          <div class="od-head">
+            <span class="od-av" id="odEmoji">✈️</span>
+            <div class="od-title"><strong id="odName">여행 블로그</strong><span id="odSub">rkwhr83</span></div>
+            <button class="icon-btn" id="odEdit" title="카테고리 수정" aria-label="카테고리 수정">✎</button>
+            <button class="icon-btn" id="odClose" aria-label="닫기">✕</button>
+          </div>
+          <div class="od-body" id="odBody"></div>
+          <div class="od-foot">
+            <button class="ghost-btn" id="odAddAi">＋ AI 할 일</button>
+            <button class="ghost-btn" id="odAddCeo">＋ 대표 할 일</button>
+          </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ── 데일리 스케줄 ────────────────────────────────────── -->
+      <section class="view view-schedule" id="view-schedule" role="tabpanel" aria-label="데일리 스케줄">
+        <div class="pane-head">
+          <div class="pane-title">
+            <h1>데일리 스케줄</h1>
+            <p>날짜를 고르고 담당별 루틴을 확인 · 완료하면 빨간 표시로 남아요</p>
+          </div>
+          <div class="pane-tools">
+            <span class="stat-pill" id="schedStats">—</span>
+            <button class="ghost-btn" id="btnAddRoutine">＋ 일정 추가</button>
+          </div>
+        </div>
+        <div class="pane-body schedule-body">
+          <div class="cal-panel">
+            <div class="cal-head">
+              <button class="icon-btn" id="calPrev" aria-label="이전 달">‹</button>
+              <strong id="calLabel">—</strong>
+              <button class="icon-btn" id="calNext" aria-label="다음 달">›</button>
+              <button class="ghost-btn mini" id="calToday">오늘</button>
+            </div>
+            <div class="cal-week" aria-hidden="true">
+              <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+            </div>
+            <div class="cal-grid" id="calGrid"></div>
+            <div class="cal-legend">
+              <span><i class="lg lg-done"></i>완료</span>
+              <span><i class="lg lg-todo"></i>예정</span>
+              <span><i class="lg lg-today"></i>오늘</span>
+            </div>
+          </div>
+
+          <div class="day-panel">
+            <div class="day-head">
+              <div class="day-title">
+                <h3 id="dayTitle">—</h3>
+                <p id="daySub">—</p>
+              </div>
+              <div class="seg" id="schedSeg" role="group" aria-label="보기 방식">
+                <button class="seg-btn is-active" data-mode="time" type="button">시간순</button>
+                <button class="seg-btn" data-mode="member" type="button">담당별</button>
+              </div>
+            </div>
+            <div class="routine-list" id="routineList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ── 지침 공유방 ──────────────────────────────────────── -->
+      <section class="view view-guide" id="view-guide" role="tabpanel" aria-label="지침 공유방">
+        <div class="pane-head">
+          <div class="pane-title">
+            <h1>지침 공유방</h1>
+            <p>블로그·릴스·공통 금기 지침을 한곳에 · 복사해서 바로 쓰세요</p>
+          </div>
+          <div class="pane-tools">
+            <span class="stat-pill" id="guideStats">—</span>
+            <button class="ghost-btn" id="btnAddGuide">＋ 지침 추가</button>
+          </div>
+        </div>
+        <div class="pane-body">
+          <div class="chips cat-chips" id="guideCats" role="group" aria-label="지침 카테고리"></div>
+          <div class="guide-grid" id="guideGrid"></div>
         </div>
       </section>
 
@@ -275,7 +378,7 @@
 
       <section class="setting-block">
         <div class="block-head"><h3>로컬 데이터 백업</h3><span class="state-badge" id="msgCountBadge">0개</span></div>
-        <p class="hint">대화·멤버를 JSON으로 내보내 보관하고, 다른 기기에서 가져올 수 있어요.</p>
+        <p class="hint">대화·멤버·스케줄·지침을 JSON으로 내보내 보관하고, 다른 기기에서 가져올 수 있어요.</p>
         <div class="row-actions">
           <button class="ghost-btn" id="btnExport">JSON 내보내기</button>
           <button class="ghost-btn" id="btnImport">JSON 가져오기</button>
@@ -316,6 +419,14 @@
         <input id="mRole" type="text" maxlength="34" placeholder="예: 보조 비서 · 카페" />
       </label>
       <label class="field">
+        <span>파트 (비서실 카드에 표시)</span>
+        <input id="mPart" type="text" maxlength="24" placeholder="예: 데일리·카페" />
+      </label>
+      <label class="field">
+        <span>지금 업무 (선택)</span>
+        <input id="mDuty" type="text" maxlength="40" placeholder="예: 데일리 4종 임시저장 준비" />
+      </label>
+      <label class="field">
         <span>상태</span>
         <select id="mStatus">
           <option value="online">온라인</option>
@@ -327,6 +438,169 @@
         <button class="ghost-btn danger" id="btnDeleteMember" hidden>삭제</button>
         <span class="spacer"></span>
         <button class="primary-btn" id="btnSaveMember">저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 일정 추가/편집 모달 ──────────────────────────────────── -->
+<div class="modal" id="routineModal" hidden>
+  <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="routineTitle">
+    <header class="modal-head">
+      <h2 id="routineTitle">일정 추가</h2>
+      <button class="icon-btn" data-close="routineModal" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body">
+      <label class="field">
+        <span>제목</span>
+        <input id="rTitle" type="text" maxlength="60" placeholder="예: 아침 브리핑" />
+      </label>
+      <div class="member-form">
+        <label class="field grow">
+          <span>시간</span>
+          <input id="rTime" type="text" maxlength="10" placeholder="06:39 또는 오전" />
+        </label>
+        <label class="field grow">
+          <span>담당</span>
+          <select id="rMember"></select>
+        </label>
+      </div>
+      <label class="field">
+        <span>반복</span>
+        <select id="rRepeat">
+          <option value="daily">매일</option>
+          <option value="weekly">매주</option>
+          <option value="once">이 날만</option>
+        </select>
+      </label>
+      <label class="field" id="rWeekWrap" hidden>
+        <span>요일</span>
+        <select id="rWeekday">
+          <option value="0">일요일</option><option value="1">월요일</option><option value="2">화요일</option>
+          <option value="3">수요일</option><option value="4">목요일</option><option value="5">금요일</option><option value="6">토요일</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>메모 (선택)</span>
+        <input id="rNote" type="text" maxlength="80" placeholder="예: SEO 키워드 10개 + 전날 발행글" />
+      </label>
+      <div class="row-actions">
+        <button class="ghost-btn danger" id="btnDeleteRoutine" hidden>삭제</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="btnSaveRoutine">저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 지침 추가/편집 모달 ──────────────────────────────────── -->
+<div class="modal" id="guideModal" hidden>
+  <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+    <header class="modal-head">
+      <h2 id="guideTitle">지침 추가</h2>
+      <button class="icon-btn" data-close="guideModal" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body">
+      <label class="field">
+        <span>카테고리</span>
+        <select id="gCat">
+          <option value="블로그">블로그</option>
+          <option value="릴스">릴스</option>
+          <option value="카페·제휴">카페·제휴</option>
+          <option value="공통">공통</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>제목</span>
+        <input id="gTitle" type="text" maxlength="50" placeholder="예: 모바일 줄바꿈 18~22자" />
+      </label>
+      <label class="field">
+        <span>내용</span>
+        <textarea id="gBody" rows="8" maxlength="1200" placeholder="지침 내용을 적어 주세요. 줄바꿈 그대로 보입니다."></textarea>
+      </label>
+      <div class="row-actions">
+        <button class="ghost-btn danger" id="btnDeleteGuide" hidden>삭제</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="btnSaveGuide">저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 카테고리(파트) 추가/수정 모달 ────────────────────────── -->
+<div class="modal" id="catModal" hidden>
+  <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="catTitle">
+    <header class="modal-head">
+      <h2 id="catTitle">카테고리 추가</h2>
+      <button class="icon-btn" data-close="catModal" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body">
+      <div class="member-form">
+        <label class="field avatar-field">
+          <span>이모지</span>
+          <input id="cEmoji" type="text" maxlength="4" placeholder="📁" />
+        </label>
+        <label class="field grow">
+          <span>카테고리 이름</span>
+          <input id="cName" type="text" maxlength="24" placeholder="예: 캠핑·레저" />
+        </label>
+      </div>
+      <label class="field">
+        <span>부제 (블로그·채널 등)</span>
+        <input id="cSub" type="text" maxlength="30" placeholder="예: all-withyou4" />
+      </label>
+      <div class="field">
+        <span>담당 AI</span>
+        <div class="mem-checks" id="catMembers"></div>
+      </div>
+      <div class="row-actions">
+        <button class="ghost-btn danger" id="btnDeleteCat" hidden>삭제</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="btnSaveCat">저장</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── 할 일 추가/수정 모달 ─────────────────────────────────── -->
+<div class="modal" id="taskModal" hidden>
+  <div class="modal-card small" role="dialog" aria-modal="true" aria-labelledby="taskTitle">
+    <header class="modal-head">
+      <h2 id="taskTitle">할 일 추가</h2>
+      <button class="icon-btn" data-close="taskModal" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body">
+      <label class="field">
+        <span>누구 일인가요</span>
+        <select id="tOwner">
+          <option value="ai">🤖 AI 할 일</option>
+          <option value="ceo">👑 대표(예나님) 할 일</option>
+        </select>
+      </label>
+      <label class="field" id="tMemberWrap">
+        <span>담당 AI</span>
+        <select id="tMember"></select>
+      </label>
+      <label class="field">
+        <span>할 일</span>
+        <input id="tTitle" type="text" maxlength="70" placeholder="예: 여행 카페 유입글 발행" />
+      </label>
+      <label class="field" id="tStatusWrap">
+        <span>상태</span>
+        <select id="tStatus">
+          <option value="todo">대기</option>
+          <option value="doing">진행중</option>
+          <option value="done">완료</option>
+        </select>
+      </label>
+      <label class="field">
+        <span>완료 보고 한 줄 (선택)</span>
+        <input id="tReport" type="text" maxlength="90" placeholder="예: 09:18 저장 완료" />
+      </label>
+      <div class="row-actions">
+        <button class="ghost-btn danger" id="btnDeleteTask" hidden>삭제</button>
+        <span class="spacer"></span>
+        <button class="primary-btn" id="btnSaveTask">저장</button>
       </div>
     </div>
   </div>

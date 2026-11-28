@@ -12,7 +12,11 @@
     settings: 'sr.settings.v1',
     ui: 'sr.ui.v1',
     pass: 'sr.pass.v1',
-    remember: 'sr.remember.v1'
+    remember: 'sr.remember.v1',
+    cats: 'sr.cats.v1',
+    tasks: 'sr.tasks.v1',
+    routines: 'sr.routines.v1',
+    guides: 'sr.guides.v1'
   };
   var SS = { session: 'sr.session.v1', auth: 'sr.auth.v1' };
 
@@ -30,12 +34,12 @@
   ].join(' ');
 
   var DEFAULT_MEMBERS = [
-    { id: 'yena', name: '예나', role: '대장 · 오너', emoji: '👑', status: 'online', owner: true, fixed: true },
-    { id: 'jini', name: '피클 천재', role: '메인 비서 · 블로그/릴스/조사', emoji: '🥒', status: 'online', fixed: true },
-    { id: 'dandan', name: '피클 단단히', role: '보조 비서 · 데일리/카페', emoji: '🥒', status: 'wait', fixed: true },
-    { id: 'gemini', name: '제미나이', role: '무료 API 자동응답', emoji: '✨', status: 'off', auto: true, fixed: true },
-    { id: 'muse', name: '뮤즈', role: '콘텐츠·카피', emoji: '🎨', status: 'online', fixed: true },
-    { id: 'keyring', name: '키링', role: '링크·정보 보조', emoji: '🔗', status: 'wait', fixed: true }
+    { id: 'yena', name: '예나', role: '대장 · 오너', part: '총괄', emoji: '👑', status: 'online', progress: 0, owner: true, fixed: true, duty: '', reports: [] },
+    { id: 'jini', name: '피클 천재', role: '메인 비서 · 블로그/릴스/조사', part: '블로그·릴스·조사', emoji: '🥒', status: 'online', progress: 0, fixed: true, duty: '', reports: [] },
+    { id: 'dandan', name: '피클 단단히', role: '보조 비서 · 데일리/카페', part: '데일리·카페', emoji: '🥒', status: 'wait', progress: 0, fixed: true, duty: '', reports: [] },
+    { id: 'gemini', name: '제미나이', role: '무료 API 자동응답', part: '자동응답', emoji: '✨', status: 'off', progress: 0, auto: true, fixed: true, duty: '', reports: [] },
+    { id: 'muse', name: '뮤즈', role: '콘텐츠·카피', part: '콘텐츠·카피', emoji: '🎨', status: 'online', progress: 0, fixed: true, duty: '', reports: [] },
+    { id: 'keyring', name: '키링', role: '링크·정보 보조', part: '링크·정보', emoji: '🔗', status: 'wait', progress: 0, fixed: true, duty: '', reports: [] }
   ];
 
   /* 전역 오류 수집 — 화면이 조용히 멈추지 않도록 기록하고 한 번만 알린다. */
@@ -62,7 +66,7 @@
     } catch (e) { /* noop */ }
   });
 
-  var VIEWS = ['room', 'studio', 'deal'];
+  var VIEWS = ['room', 'office', 'schedule', 'guide', 'studio', 'deal'];
   var FRAMES = {
     studio: 'https://hotdeal-today.github.io/reels-editor/',
     deal: 'https://hotdeal-today.github.io/hotdeal/'
@@ -135,8 +139,12 @@
   var state = {
     members: [],
     messages: [],
+    cats: [],
+    tasks: [],
+    routines: [],
+    guides: [],
     settings: { supabase: null, gemini: { key: '', model: 'gemini-2.5-flash' }, lock: { mode: 'pass' } },
-    ui: { view: 'room' }
+    ui: { view: 'room', catId: '', selDate: '', calMonth: '', schedMode: 'time', guideCat: '전체' }
   };
   var pending = null;          // {data,name,size,w,h}
   var typingEl = null;
@@ -173,7 +181,15 @@
     }
 
     var ui = readJSON(LS.ui, null);
-    if (ui && VIEWS.indexOf(ui.view) >= 0) state.ui.view = ui.view;
+    if (ui) {
+      if (VIEWS.indexOf(ui.view) >= 0) state.ui.view = ui.view;
+      if (ui.catId) state.ui.catId = ui.catId;
+      if (ui.selDate) state.ui.selDate = ui.selDate;
+      if (ui.calMonth) state.ui.calMonth = ui.calMonth;
+      if (ui.schedMode) state.ui.schedMode = ui.schedMode;
+      if (ui.guideCat) state.ui.guideCat = ui.guideCat;
+    }
+    loadWorkspace();
 
     if (!state.messages.length) seedMessages();
   }
@@ -1129,7 +1145,10 @@
       var el = document.getElementById('view-' + v);
       if (el) el.classList.toggle('is-active', v === name);
     });
-    if (name !== 'room') ensureFrame(name);
+    if (name === 'office') renderOffice();
+    if (name === 'schedule') renderSchedule();
+    if (name === 'guide') renderGuides();
+    if (name === 'studio' || name === 'deal') ensureFrame(name);
     closeDrawer();
     if (name === 'room') {
       var box = $('#messages');
@@ -1183,7 +1202,11 @@
       version: 1,
       exportedAt: new Date().toISOString(),
       members: state.members,
-      messages: state.messages
+      messages: state.messages,
+      cats: state.cats,
+      tasks: state.tasks,
+      routines: state.routines,
+      guides: state.guides
     };
     var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     var url = URL.createObjectURL(blob);
@@ -1211,6 +1234,30 @@
         msgs.forEach(function (m) {
           if (m && m.id && !known[m.id] && m.ts) { state.messages.push(m); known[m.id] = true; added++; }
         });
+        if (Array.isArray(data.cats) && data.cats.length) {
+          var have = {};
+          state.cats.forEach(function (c) { have[c.id] = true; });
+          data.cats.forEach(function (c) { if (c && c.id && !have[c.id]) state.cats.push(c); });
+          saveCats();
+        }
+        if (Array.isArray(data.tasks) && data.tasks.length) {
+          var haveT = {};
+          state.tasks.forEach(function (t) { haveT[t.id] = true; });
+          data.tasks.forEach(function (t) { if (t && t.id && !haveT[t.id]) state.tasks.push(t); });
+          saveTasks();
+        }
+        if (Array.isArray(data.routines) && data.routines.length) {
+          var haveR = {};
+          state.routines.forEach(function (r) { haveR[r.id] = true; });
+          data.routines.forEach(function (r) { if (r && r.id && !haveR[r.id]) state.routines.push(r); });
+          saveRoutines();
+        }
+        if (Array.isArray(data.guides) && data.guides.length) {
+          var haveG = {};
+          state.guides.forEach(function (g) { haveG[g.id] = true; });
+          data.guides.forEach(function (g) { if (g && g.id && !haveG[g.id]) state.guides.push(g); });
+          saveGuides();
+        }
         if (members.length) {
           var ids = {};
           state.members.forEach(function (m) { ids[m.id] = true; });
@@ -1220,6 +1267,9 @@
         saveMessages();
         renderAgents();
         renderMessages();
+        renderOffice();
+        renderSchedule();
+        renderGuides();
         syncModeUI();
         toast(added + '개 메시지를 가져왔어요.');
       } catch (e) {
@@ -1481,6 +1531,8 @@
       });
     });
 
+    wireWorkspace();
+
     // 활동 → 유휴 타이머 리셋
     ['click', 'keydown', 'touchstart'].forEach(function (ev) {
       document.addEventListener(ev, function () {
@@ -1516,6 +1568,8 @@
     if ($('#mEmoji')) $('#mEmoji').value = m ? (m.emoji || '') : '🥒';
     if ($('#mName')) $('#mName').value = m ? m.name : '';
     if ($('#mRole')) $('#mRole').value = m ? (m.role || '') : '';
+    if ($('#mPart')) $('#mPart').value = m ? (m.part || '') : '';
+    if ($('#mDuty')) $('#mDuty').value = m ? (m.duty || '') : '';
     if ($('#mStatus')) $('#mStatus').value = m ? (m.status === 'online' || m.status === 'wait' ? m.status : 'wait') : 'wait';
     var del = $('#btnDeleteMember');
     if (del) del.hidden = !m || m.fixed;
@@ -1531,6 +1585,8 @@
       emoji: ($('#mEmoji') && $('#mEmoji').value || '🙂').trim(),
       name: name,
       role: ($('#mRole') && $('#mRole').value || '').trim(),
+      part: ($('#mPart') && $('#mPart').value || '').trim(),
+      duty: ($('#mDuty') && $('#mDuty').value || '').trim(),
       status: ($('#mStatus') && $('#mStatus').value) || 'wait'
     };
     if (editingId) {
@@ -1538,6 +1594,7 @@
       if (m) {
         var oldName = m.name;
         m.emoji = data.emoji; m.name = data.name; m.role = data.role;
+        m.part = data.part || m.part; m.duty = data.duty || m.duty;
         if (!m.auto) m.status = data.status;
         m.lastSeen = Date.now();
         state.messages.forEach(function (msg) {
@@ -1549,13 +1606,15 @@
     } else {
       state.members.push({
         id: 'c' + Date.now().toString(36),
-        name: data.name, role: data.role || '참여자', emoji: data.emoji,
+        name: data.name, role: data.role || '참여자', part: data.part || '새 파트',
+        duty: data.duty || '대기 중', emoji: data.emoji, progress: 0, reports: [],
         status: data.status, lastSeen: Date.now()
       });
     }
     saveMembers();
     renderAgents();
     renderMessages();
+    renderOffice();
     syncModeUI();
     closeModal('memberModal');
     toast('멤버 정보를 저장했어요.');
@@ -1572,6 +1631,951 @@
     syncModeUI();
     closeModal('memberModal');
     toast('멤버를 뺐어요.');
+  }
+
+  /* ═════════════════════════════════════════════════════════
+     파트(카테고리) 보드 · 데일리 스케줄 · 지침 공유방
+     ═════════════════════════════════════════════════════════ */
+
+  var WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function ymdStr(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function todayStr() { return ymdStr(new Date()); }
+  function parseYmd(s) { var p = String(s).split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
+  function timeKey(t) {
+    var m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+    if (m) return (+m[1]) * 60 + (+m[2]);
+    var s = String(t || '');
+    if (/오전/.test(s)) return 8 * 60;
+    if (/오후/.test(s)) return 14 * 60;
+    return 12 * 60;
+  }
+  function timeLabel(t) { return String(t || '').trim() || '시간 미정'; }
+  function agoShort(ts) {
+    if (!ts) return '';
+    var m = Math.round((Date.now() - ts) / 60000);
+    if (m < 1) return '방금';
+    if (m < 60) return m + '분 전';
+    var h = Math.round(m / 60);
+    if (h < 24) return h + '시간 전';
+    return Math.round(h / 24) + '일 전';
+  }
+
+  /* ── 기본 파트 ───────────────────────────────────────────── */
+  var DEFAULT_CATS = [
+    { id: 'travel', emoji: '✈️', name: '여행 블로그', sub: 'rkwhr83', members: ['jini', 'muse'] },
+    { id: 'living', emoji: '🏡', name: '리빙·건강', sub: 'nj9415', members: ['dandan', 'jini'] },
+    { id: 'econ', emoji: '💰', name: '경제·퀴즈', sub: 'all-withyou', members: ['jini', 'keyring'] },
+    { id: 'reels', emoji: '🎬', name: '릴스·SNS', sub: '5채널 배포', members: ['muse', 'jini'] },
+    { id: 'hotdeal', emoji: '🔥', name: '핫딜·쇼핑', sub: 'hotdeal 사이트', members: ['keyring', 'jini'] },
+    { id: 'keyword', emoji: '🔍', name: '키워드·조사', sub: 'SEO·제휴', members: ['jini', 'gemini'] }
+  ];
+
+  /* ── 기본 루틴 (예나님 실제 스케줄) ──────────────────────── */
+  var SEED_ROUTINES = [
+    { time: '06:39', title: '아침 브리핑', memberId: 'jini', repeat: 'daily', note: 'SEO 빈집 키워드 10개 + 전날 rkwhr83 발행글' },
+    { time: '09:00', title: '여행 카페 유입글·소통', memberId: 'jini', repeat: 'daily', note: '일본 카테고리 300~500자 + 원문 보기 링크' },
+    { time: '09:15', title: '엔화·달러 환율 임시저장', memberId: 'jini', repeat: 'daily', note: '당일 첫 고시 1회 · 썸네일 숫자 없이' },
+    { time: '오전', title: '데일리 4종(모니모·카카오·토스·운세) 임시저장', memberId: 'dandan', repeat: 'daily' },
+    { time: '15:30', title: '리빙(nj9415) 카페 소통', memberId: 'jini', repeat: 'daily' },
+    { time: '20:00', title: '주간 성과 분석', memberId: 'jini', repeat: 'weekly', weekday: 0, note: '노출 위치·유입·미노출 원인·상위 패턴' }
+  ];
+
+  /* ── 기본 지침 카드 ──────────────────────────────────────── */
+  var SEED_GUIDES = [
+    {
+      cat: '블로그', title: '모바일 줄바꿈 18~22자',
+      body: '한 줄 18~22자로 끊고 마침표 뒤에서 줄바꿈한다.\n모바일에서 읽기 편한 길이가 기준이고, 문장이 길면 중간에서 끊는다.\n문단 사이는 한 줄 띄운다.'
+    },
+    {
+      cat: '블로그', title: '소제목 = 연관검색어',
+      body: '소제목은 검색·연관 키워드 전용으로 뽑는다. 감성 문장 소제목 금지.\n홈판용 제목은 예나님이 따로 쓰고, 자동 원고는 검색 유입용 제목만 만든다.'
+    },
+    {
+      cat: '블로그', title: '사진은 실사만 · 없으면 0장',
+      body: '축제·여행지 글은 실사만 넣는다. 없으면 0장이 원칙이고 글자 카드·AI 이미지로 채우지 않는다.\n제품 글은 공식 이미지·실사 사용, AI 생성 금지.'
+    },
+    {
+      cat: '블로그', title: '문체는 예나님 모범 글 복사',
+      body: '문장 간 연결, 일기체 흐름을 그대로 따른다.\nAI 티 나는 창조·분석·반복 금지. 새로 창작하지 말고 기준 원고(우치코·오즈성)를 복사한다.\n"~바라요" 금지.'
+    },
+    {
+      cat: '블로그', title: '임시저장까지만 (발행 금지)',
+      body: '"지금/바로 발행" 지시도 확인 전까지는 임시저장으로 처리한다.\n삭제 지시를 오독하지 않는다. 임시저장 초안은 예나님이 직접 열어 검수·발행한다.\n기존 초안을 덮어쓰지 않는다.'
+    },
+    {
+      cat: '릴스', title: '18초 고정 · 자막 규격',
+      body: '18초 고정. 1컷(0~2초)만 중앙 상단 후킹, 2컷부터 하단 세이프존(66~82%)에 자막을 둔다.\n자막은 4~13자 1줄 · 0.8~1.5초 호흡, 노랑(#FEFA0D)·흰색 + 검정 외곽선 8~10px.\n인물·얼굴·손 0장(무인 실사).'
+    },
+    {
+      cat: '릴스', title: '컷마다 장면·색 전환',
+      body: '남색·검정·화이트 단색 배경 금지(화이트는 피드에서 안 보인다).\n컷마다 내용에 맞는 화려한 실사로 장면과 포인트 색을 바꾼다.\n밋밋하거나 어두운 배경은 클릭이 안 된다.'
+    },
+    {
+      cat: '릴스', title: '썸네일 폰트',
+      body: '귀여운 둥근 폰트(Jua 계열)만. 자간은 쫀쫀하게.\n제품 사진을 가리지 않게 배치한다.'
+    },
+    {
+      cat: '릴스', title: '5채널 배포 규격',
+      body: '블로그 1편당 네이버 클립·인스타·유튜브·페이스북·스레드 + 핫딜 사이트에 올린다.\n클립 캡션: "자세한 내용은 프로필 링크, 블로그 후기에서 확인할 수 있습니다."\nSNS 캡션: "자세한 내용은 프로필 링크에서 확인할 수 있습니다."\n해시태그 5개 — #오늘클립챌린지 #클립크리에이터 + 연관 3개.\n스레드는 반말 단독 본문·사진 1장·링크 댓글 없음.'
+    },
+    {
+      cat: '카페·제휴', title: '카페 유입글 300~500자 + 원문 링크',
+      body: '"일본" 카테고리 최신 글을 300~500자 티저로 올리고 클릭형 "원문 보기" 하이퍼링크를 문다.\n너무 자세히 쓰면 블로그 유입이 없다.\n댓글은 AI 티 없이 담백하게, 어려우면 "잘 봤어요!"로.'
+    },
+    {
+      cat: '카페·제휴', title: '카페는 예약 발행 원칙',
+      body: '카페 글은 임시저장이 아니라 예약 발행이 원칙이다.\n네이버 카페 에디터에는 예약 기능이 없으니 임시등록 후 시각에 등록하거나, 즉시 등록 여부를 먼저 여쭌다.'
+    },
+    {
+      cat: '공통', title: '광고성 콘텐츠 표기',
+      body: '제품 홍보·제휴 등 광고성 릴스·게시글은 영상·사진 오른쪽 상단에 작게 흰색 "광고"를 표기한다.\n이건 빠지면 안 된다.'
+    },
+    {
+      cat: '공통', title: '보고는 대상부터 명확히',
+      body: '보고할 때 어느 블로그·몇 번째 글인지 먼저 말한다.\n실시간 조회값만 쓰고 추정과 확인 범위를 구분한다. 확인되지 않은 것을 사실처럼 말하지 않는다.'
+    },
+    {
+      cat: '공통', title: '환율 글 09:15 규칙',
+      body: '당일 첫 고시 한 번만 쓴다. 썸네일에는 환율 숫자를 넣지 않고 매일 새 문구로 바꾼다.\n사칙연산·경제 분석·반복 금지, 오늘·어제 등락·방향·결론 1회.'
+    }
+  ];
+
+  /* ── 저장/로드 ───────────────────────────────────────────── */
+  function saveCats() { writeJSON(LS.cats, state.cats); }
+  function saveTasks() { writeJSON(LS.tasks, state.tasks); }
+  function saveRoutines() { writeJSON(LS.routines, state.routines); }
+  function saveGuides() { writeJSON(LS.guides, state.guides); }
+
+  function loadWorkspace() {
+    var cats = readJSON(LS.cats, null);
+    if (!Array.isArray(cats) || !cats.length) {
+      cats = DEFAULT_CATS.map(function (c) {
+        var o = {}; for (var k in c) o[k] = c[k];
+        o.members = (c.members || []).slice();
+        o.reports = [];
+        return o;
+      });
+      writeJSON(LS.cats, cats);
+    }
+    cats.forEach(function (c) { if (!Array.isArray(c.reports)) c.reports = []; });
+    state.cats = cats;
+
+    var tasks = readJSON(LS.tasks, null);
+    if (!Array.isArray(tasks)) {
+      tasks = [];                       // 할 일은 예나님이 직접 채우는 빈 틀
+      writeJSON(LS.tasks, tasks);
+    }
+    state.tasks = tasks;
+
+    var routines = readJSON(LS.routines, null);
+    if (!Array.isArray(routines) || !routines.length) {
+      routines = SEED_ROUTINES.map(function (r) {
+        var o = { id: uid(), time: r.time, title: r.title, memberId: r.memberId, repeat: r.repeat, note: r.note || '', done: {} };
+        if (r.weekday != null) o.weekday = r.weekday;
+        return o;
+      });
+      writeJSON(LS.routines, routines);
+    }
+    state.routines = routines;
+
+    var guides = readJSON(LS.guides, null);
+    if (!Array.isArray(guides) || !guides.length) {
+      guides = SEED_GUIDES.map(function (g, i) {
+        return { id: uid() + i, cat: g.cat, title: g.title, body: g.body, updatedAt: Date.now() - (i + 1) * 86400000 * 2 };
+      });
+      writeJSON(LS.guides, guides);
+    }
+    state.guides = guides;
+  }
+
+  /* ── 파트(카테고리) 집계 ─────────────────────────────────── */
+  function catById(id) {
+    for (var i = 0; i < state.cats.length; i++) if (state.cats[i].id === id) return state.cats[i];
+    return null;
+  }
+  function tasksOf(catId) { return state.tasks.filter(function (t) { return t.catId === catId; }); }
+  function countsOf(catId) {
+    var list = tasksOf(catId);
+    var done = list.filter(function (t) { return t.status === 'done'; }).length;
+    return { total: list.length, done: done, open: list.length - done };
+  }
+  function officeTotals() {
+    var total = state.tasks.length;
+    var done = state.tasks.filter(function (t) { return t.status === 'done'; }).length;
+    return { total: total, done: done, open: total - done, cats: state.cats.length };
+  }
+  function memberChip(mid) {
+    var m = memberById(mid);
+    if (!m) return '';
+    return '<span class="task-who">' + esc(m.emoji || '🙂') + ' ' + esc(m.name) + '</span>';
+  }
+  function statusLabel(s) { return s === 'done' ? '✓ 완료' : s === 'doing' ? '진행중' : '대기'; }
+
+  /* ── 파트 현황 렌더 ──────────────────────────────────────── */
+  function renderOffice() {
+    var grid = $('#catGrid');
+    if (!grid) return;
+    var t = officeTotals();
+    var stats = $('#officeStats');
+    if (stats) stats.innerHTML = '총 <b>' + t.total + '</b> · 완료 <b>' + t.done + '</b> · 미완료 <b>' + t.open + '</b>';
+
+    grid.innerHTML = state.cats.map(function (cat) {
+      var c = countsOf(cat.id);
+      var pct = c.total ? Math.round((c.done / c.total) * 100) : 0;
+      var avs = (cat.members || []).map(memberById).filter(Boolean).map(function (m) {
+        return '<span class="cc-av" title="' + esc(m.name) + ' · ' + esc(m.role || '') + '">' + esc(m.emoji || '🙂') + '</span>';
+      }).join('');
+      var names = (cat.members || []).map(memberById).filter(Boolean).map(function (m) { return m.name; }).join(' · ');
+      return '<button class="cat-card' + (c.open === 0 && c.total ? ' is-clear' : '') + '" data-id="' + esc(cat.id) + '" type="button">' +
+        '<span class="cc-top">' +
+          '<span class="cc-emoji">' + esc(cat.emoji || '📁') + '</span>' +
+          '<span class="cc-name"><strong>' + esc(cat.name) + '</strong><span>' + esc(cat.sub || '') + '</span></span>' +
+          '<span class="cc-go">→</span>' +
+        '</span>' +
+        '<span class="cc-ai">' + (avs || '<span class="cc-noai">담당 AI 없음</span>') +
+          (names ? '<span class="cc-ainames">' + esc(names) + '</span>' : '') + '</span>' +
+        '<span class="cc-stats">' +
+          '<span><b>' + c.total + '</b>총 할 일</span>' +
+          '<span class="ok' + (c.done ? '' : ' zero') + '"><b>' + c.done + '</b>완료</span>' +
+          '<span class="no"><b>' + c.open + '</b>미완료</span>' +
+        '</span>' +
+        (c.total === 0 ? '<span class="cc-hint">카드를 눌러 할 일·보고를 채우세요</span>' : '') +
+        '<span class="cc-bar"><i style="width:' + pct + '%"></i></span>' +
+      '</button>';
+    }).join('') + '<button class="cat-card cat-add" type="button" data-add-cat="1"><span>＋</span><b>카테고리 추가</b><em>파트를 계속 늘릴 수 있어요</em></button>';
+  }
+
+  function scheduleMiniHtml(cat) {
+    var d = todayStr();
+    var ids = cat.members || [];
+    var list = state.routines.filter(function (r) {
+      return ids.indexOf(r.memberId) >= 0 && isDueOn(r, d);
+    }).sort(function (a, b) { return timeKey(a.time) - timeKey(b.time); });
+    if (!list.length) return '';
+    return '<div class="od-sec"><h4>오늘 스케줄</h4>' + list.slice(0, 5).map(function (r) {
+      var done = !!(r.done && r.done[d]);
+      return '<div class="od-sched' + (done ? ' is-done' : '') + '">' +
+        '<span class="ods-time">' + esc(timeLabel(r.time)) + '</span>' +
+        '<span class="ods-title">' + esc(r.title) + '</span>' +
+        '<span class="ods-mark">' + (done ? '✓' : '○') + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  function catReportHtml(cat) {
+    var list = (cat.reports || []).slice(0, 6);
+    var rows = list.length
+      ? list.map(function (r) {
+          return '<div class="rep-row"><span class="rep-text">' + esc(r.text) + '</span>' +
+            '<time>' + esc(agoShort(r.ts)) + '</time>' +
+            '<button class="rep-del" data-del-report="' + esc(r.id) + '" aria-label="보고 삭제">✕</button></div>';
+        }).join('')
+      : '<div class="task-empty">아직 보고가 없어요 · 오늘 진행 상황을 한 줄로 남겨 보세요</div>';
+    return '<div class="od-sec"><h4>📝 보고</h4>' +
+      '<div class="rep-form"><input id="odReportInput" type="text" maxlength="90" placeholder="보고 한 줄 (예: 09:18 환율 임시저장 완료) · Enter로 저장" />' +
+      '<button class="rep-save" data-save-cat-report="1">기록</button></div>' +
+      '<div class="rep-list">' + rows + '</div></div>';
+  }
+
+  function taskRowHtml(t) {
+    var reportLine = t.report
+      ? '<span class="task-report-line">“' + esc(t.report) + '”' + (t.ts ? ' <em>' + esc(agoShort(t.ts)) + '</em>' : '') + '</span>'
+      : '';
+    var reportInput = (t.status === 'done' && !t.report)
+      ? '<span class="task-report-edit"><input type="text" maxlength="90" placeholder="완료 보고 한 줄" value="' + esc(t.report || '') + '" data-report-input="' + esc(t.id) + '" /><button class="task-report-save" data-save-report="' + esc(t.id) + '">저장</button></span>'
+      : '';
+    return '<div class="task" data-id="' + esc(t.id) + '" data-status="' + esc(t.status) + '">' +
+      '<span class="task-main">' +
+        '<span class="task-title">' + esc(t.title) + '</span>' +
+        '<span class="task-meta">' + memberChip(t.memberId) + reportLine + '</span>' +
+        reportInput +
+      '</span>' +
+      '<span class="task-side">' +
+        '<button class="task-state" data-cycle="' + esc(t.id) + '" title="대기 → 진행중 → 완료">' + statusLabel(t.status) + '</button>' +
+        '<button class="task-edit" data-edit-task="' + esc(t.id) + '" aria-label="할 일 수정">✎</button>' +
+      '</span>' +
+    '</div>';
+  }
+
+  function taskSectionHtml(title, list, catId, owner) {
+    var body = list.length
+      ? list.map(taskRowHtml).join('')
+      : '<div class="task-empty">아직 없어요 · 아래 <b>＋ ' + (owner === 'ceo' ? '대표' : 'AI') + ' 할 일</b>로 추가</div>';
+    return '<div class="od-sec"><h4>' + title + '</h4><div class="task-list">' + body + '</div></div>';
+  }
+
+  function openCat(id) {
+    var cat = catById(id);
+    if (!cat) return;
+    state.ui.catId = id;
+    writeJSON(LS.ui, state.ui);
+    var panel = $('#officeDetail');
+    if (!panel) return;
+    $('#odEmoji').textContent = cat.emoji || '📁';
+    $('#odName').textContent = cat.name;
+    $('#odSub').textContent = cat.sub || '';
+    var all = tasksOf(id);
+    var ai = all.filter(function (t) { return t.owner !== 'ceo'; });
+    var ceo = all.filter(function (t) { return t.owner === 'ceo'; });
+    var c = countsOf(id);
+
+    var avs = (cat.members || []).map(memberById).filter(Boolean).map(function (m) {
+      return '<button class="od-ai" data-od-call="' + esc(m.id) + '" type="button" title="회의실에서 부르기">' +
+        '<span class="od-ai-av">' + esc(m.emoji || '🙂') + '</span>' + esc(m.name) + '</button>';
+    }).join('');
+
+    $('#odBody').innerHTML =
+      '<div class="od-sec"><h4>담당 AI</h4><div class="od-ais">' + (avs || '<span class="od-empty">담당 AI를 카테고리 수정에서 지정하세요</span>') + '</div>' +
+        '<div class="od-mini-stats"><span>총 <b>' + c.total + '</b></span><span class="ok">완료 <b>' + c.done + '</b></span><span class="no">미완료 <b>' + c.open + '</b></span>' +
+        '<button class="od-link" data-od-sched="1" type="button">오늘 스케줄 →</button></div>' +
+      '</div>' +
+      taskSectionHtml('🤖 AI 할 일', ai, id, 'ai') +
+      taskSectionHtml('👑 대표(예나님) 할 일', ceo, id, 'ceo') +
+      catReportHtml(cat) +
+      scheduleMiniHtml(cat);
+
+    panel.hidden = false;
+    panel.classList.add('is-open');
+    $$('.cat-card').forEach(function (el) { el.classList.toggle('is-selected', el.getAttribute('data-id') === id); });
+  }
+
+  function closeCat() {
+    var panel = $('#officeDetail');
+    if (!panel) return;
+    panel.classList.remove('is-open');
+    state.ui.catId = '';
+    writeJSON(LS.ui, state.ui);
+    $$('.cat-card').forEach(function (el) { el.classList.remove('is-selected'); });
+  }
+
+  function saveCatReport(catId) {
+    var inp = $('#odReportInput');
+    if (!inp) return;
+    var text = (inp.value || '').trim();
+    if (!text) { toast('보고 내용을 한 줄 적어 주세요.', 'err'); return; }
+    var cat = catById(catId);
+    if (!cat) return;
+    cat.reports = cat.reports || [];
+    cat.reports.unshift({ id: uid(), text: text, ts: Date.now() });
+    saveCats();
+    renderOffice();
+    openCat(catId);
+    toast('보고를 기록했어요.');
+  }
+
+  function deleteCatReport(catId, reportId) {
+    var cat = catById(catId);
+    if (!cat) return;
+    cat.reports = (cat.reports || []).filter(function (r) { return r.id !== reportId; });
+    saveCats();
+    openCat(catId);
+    toast('보고를 지웠어요.');
+  }
+
+  function cycleTask(id) {
+    var t = null;
+    for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) t = state.tasks[i];
+    if (!t) return;
+    t.status = t.status === 'todo' ? 'doing' : t.status === 'doing' ? 'done' : 'todo';
+    if (t.status === 'done') { t.ts = Date.now(); }
+    saveTasks();
+    renderOffice();
+    if (state.ui.catId) openCat(state.ui.catId);
+    if (t.status === 'done') toast('완료 표시했어요 · 보고 한 줄을 남겨 보세요.');
+  }
+
+  function saveTaskReport(id) {
+    var input = document.querySelector('[data-report-input="' + id + '"]');
+    if (!input) return;
+    var t = null;
+    for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === id) t = state.tasks[i];
+    if (!t) return;
+    t.report = input.value.trim();
+    t.ts = Date.now();
+    saveTasks();
+    renderOffice();
+    if (state.ui.catId) openCat(state.ui.catId);
+    if (t.report) toast('완료 보고를 저장했어요.');
+  }
+
+  /* ── 할 일 모달 ──────────────────────────────────────────── */
+  var editingTask = null;
+
+  function fillMemberSelect(sel, selected) {
+    if (!sel) return;
+    sel.innerHTML = state.members.map(function (m) {
+      return '<option value="' + esc(m.id) + '">' + esc((m.emoji || '') + ' ' + m.name) + '</option>';
+    }).join('');
+    if (selected) sel.value = selected;
+  }
+
+  function openTaskModal(taskId, owner) {
+    editingTask = taskId || null;
+    var t = null;
+    if (taskId) {
+      for (var i = 0; i < state.tasks.length; i++) if (state.tasks[i].id === taskId) t = state.tasks[i];
+    }
+    var cat = catById(state.ui.catId);
+    $('#taskTitle').textContent = t ? '할 일 수정' : (owner === 'ceo' ? '대표 할 일 추가' : 'AI 할 일 추가');
+    $('#tOwner').value = t ? t.owner : (owner || 'ai');
+    fillMemberSelect($('#tMember'), t ? t.memberId : (cat && (cat.members || [])[0]));
+    $('#tTitle').value = t ? t.title : '';
+    $('#tStatus').value = t ? t.status : 'todo';
+    $('#tReport').value = t ? (t.report || '') : '';
+    var del = $('#btnDeleteTask');
+    if (del) del.hidden = !t;
+    toggleTaskOwnerFields();
+    openModal('taskModal');
+  }
+
+  function toggleTaskOwnerFields() {
+    var owner = $('#tOwner') ? $('#tOwner').value : 'ai';
+    var wrap = $('#tMemberWrap');
+    if (wrap) wrap.hidden = owner === 'ceo';
+    var st = $('#tStatusWrap');
+    if (st) st.hidden = false;
+  }
+
+  function saveTask() {
+    var title = ($('#tTitle').value || '').trim();
+    if (!title) { toast('할 일을 적어 주세요.', 'err'); return; }
+    var owner = $('#tOwner').value;
+    var status = $('#tStatus').value;
+    var report = ($('#tReport').value || '').trim();
+    if (editingTask) {
+      for (var i = 0; i < state.tasks.length; i++) {
+        if (state.tasks[i].id === editingTask) {
+          var t = state.tasks[i];
+          t.title = title; t.owner = owner; t.memberId = owner === 'ceo' ? '' : $('#tMember').value;
+          t.status = status; t.report = report;
+          if (status === 'done' && !t.ts) t.ts = Date.now();
+        }
+      }
+    } else {
+      state.tasks.push({
+        id: uid(), catId: state.ui.catId, owner: owner,
+        memberId: owner === 'ceo' ? '' : $('#tMember').value,
+        title: title, status: status, report: report,
+        ts: status === 'done' ? Date.now() : null
+      });
+    }
+    saveTasks();
+    renderOffice();
+    if (state.ui.catId) openCat(state.ui.catId);
+    closeModal('taskModal');
+    toast('저장했어요.');
+  }
+
+  function deleteTask() {
+    if (!editingTask) return;
+    if (!window.confirm('이 할 일을 지울까요?')) return;
+    state.tasks = state.tasks.filter(function (t) { return t.id !== editingTask; });
+    saveTasks();
+    renderOffice();
+    if (state.ui.catId) openCat(state.ui.catId);
+    closeModal('taskModal');
+    toast('할 일을 지웠어요.');
+  }
+
+  /* ── 카테고리 모달 ───────────────────────────────────────── */
+  var editingCat = null;
+
+  function openCatModal(catId) {
+    editingCat = catId || null;
+    var c = catId ? catById(catId) : null;
+    $('#catTitle').textContent = c ? '카테고리 수정' : '카테고리 추가';
+    $('#cEmoji').value = c ? (c.emoji || '📁') : '📁';
+    $('#cName').value = c ? c.name : '';
+    $('#cSub').value = c ? (c.sub || '') : '';
+    $('#catMembers').innerHTML = state.members.map(function (m) {
+      var on = c && (c.members || []).indexOf(m.id) >= 0;
+      return '<label class="mem-check"><input type="checkbox" value="' + esc(m.id) + '"' + (on ? ' checked' : '') + ' />' +
+        '<span>' + esc(m.emoji || '🙂') + ' ' + esc(m.name) + '</span></label>';
+    }).join('');
+    var del = $('#btnDeleteCat');
+    if (del) del.hidden = !c;
+    openModal('catModal');
+  }
+
+  function saveCat() {
+    var name = ($('#cName').value || '').trim();
+    if (!name) { toast('카테고리 이름을 넣어 주세요.', 'err'); return; }
+    var members = $$('#catMembers input:checked').map(function (i) { return i.value; });
+    if (editingCat) {
+      var c = catById(editingCat);
+      if (c) {
+        c.emoji = ($('#cEmoji').value || '📁').trim();
+        c.name = name;
+        c.sub = ($('#cSub').value || '').trim();
+        c.members = members;
+      }
+    } else {
+      state.cats.push({
+        id: 'c' + Date.now().toString(36),
+        emoji: ($('#cEmoji').value || '📁').trim(),
+        name: name, sub: ($('#cSub').value || '').trim(), members: members, reports: []
+      });
+    }
+    saveCats();
+    renderOffice();
+    if (state.ui.catId) openCat(state.ui.catId);
+    closeModal('catModal');
+    toast('카테고리를 저장했어요.');
+  }
+
+  function deleteCat() {
+    if (!editingCat) return;
+    var c = catById(editingCat);
+    if (!c) return;
+    var n = tasksOf(editingCat).length;
+    if (!window.confirm('"' + c.name + '" 카테고리와 할 일 ' + n + '개를 지울까요?')) return;
+    state.cats = state.cats.filter(function (x) { return x.id !== editingCat; });
+    state.tasks = state.tasks.filter(function (t) { return t.catId !== editingCat; });
+    saveCats(); saveTasks();
+    closeCat();
+    renderOffice();
+    closeModal('catModal');
+    toast('카테고리를 지웠어요.');
+  }
+
+  /* ── 데일리 스케줄 ───────────────────────────────────────── */
+  function isDueOn(r, dateStr) {
+    if (r.repeat === 'once') return r.date === dateStr;
+    if (r.repeat === 'weekly') return parseYmd(dateStr).getDay() === (r.weekday == null ? 0 : r.weekday);
+    return true;
+  }
+  function routineDone(r, dateStr) { return !!(r.done && r.done[dateStr]); }
+
+  function renderSchedule() {
+    var sel = state.ui.selDate || todayStr();
+    var d = parseYmd(sel);
+    var cal = state.ui.calMonth || (d.getFullYear() + '-' + pad2(d.getMonth() + 1));
+    var parts = cal.split('-');
+    var y = +parts[0], mo = +parts[1] - 1;
+
+    var label = $('#calLabel');
+    if (label) label.textContent = y + '년 ' + (mo + 1) + '월';
+
+    var first = new Date(y, mo, 1);
+    var startPad = first.getDay();
+    var days = new Date(y, mo + 1, 0).getDate();
+    var cells = [];
+    for (var i = 0; i < startPad; i++) cells.push('<span class="cal-cell is-empty"></span>');
+    for (var day = 1; day <= days; day++) {
+      var ds = y + '-' + pad2(mo + 1) + '-' + pad2(day);
+      var due = state.routines.filter(function (r) { return isDueOn(r, ds); });
+      var doneN = due.filter(function (r) { return routineDone(r, ds); }).length;
+      var dots = '';
+      if (due.length) {
+        dots = '<span class="cal-dots">' +
+          (doneN ? '<i class="cal-dot done"></i>' : '') +
+          (doneN < due.length ? '<i class="cal-dot todo"></i>' : '') +
+          '</span>';
+      }
+      var cls = 'cal-cell';
+      if (ds === todayStr()) cls += ' is-today';
+      if (ds === sel) cls += ' is-sel';
+      var wd = new Date(y, mo, day).getDay();
+      if (wd === 0) cls += ' is-sunday';
+      if (wd === 6) cls += ' is-saturday';
+      cells.push('<button class="' + cls + '" data-date="' + ds + '" type="button">' + day + dots + '</button>');
+    }
+    var grid = $('#calGrid');
+    if (grid) grid.innerHTML = cells.join('');
+
+    var dueList = state.routines.filter(function (r) { return isDueOn(r, sel); })
+      .sort(function (a, b) { return timeKey(a.time) - timeKey(b.time); });
+    var doneCount = dueList.filter(function (r) { return routineDone(r, sel); }).length;
+
+    var title = $('#dayTitle');
+    if (title) title.textContent = (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEK_KO[d.getDay()] + ')' + (sel === todayStr() ? ' · 오늘' : '');
+    var sub = $('#daySub');
+    if (sub) sub.textContent = '루틴 ' + dueList.length + '개 · 완료 ' + doneCount + '개';
+    var stat = $('#schedStats');
+    if (stat) stat.innerHTML = '이 날 <b>' + dueList.length + '</b> · 완료 <b>' + doneCount + '</b>';
+
+    var box = $('#routineList');
+    if (!box) return;
+    if (!dueList.length) {
+      box.innerHTML = '<div class="empty-day"><b>이 날은 루틴이 없어요</b>오른쪽 위 <b style="display:inline">＋ 일정 추가</b>로 만들 수 있어요.</div>';
+      return;
+    }
+    var mode = state.ui.schedMode || 'time';
+    if (mode === 'member') {
+      var groups = {};
+      dueList.forEach(function (r) { (groups[r.memberId] = groups[r.memberId] || []).push(r); });
+      box.innerHTML = Object.keys(groups).map(function (mid) {
+        var m = memberById(mid);
+        var rows = groups[mid].map(function (r) { return routineHtml(r, sel); }).join('');
+        return '<div class="member-group"><div class="member-group-head">' +
+          '<strong>' + esc((m && m.emoji || '🙂') + ' ' + (m && m.name || '담당 미지정')) + '</strong>' +
+          '<span>' + groups[mid].length + '개</span></div>' + rows + '</div>';
+      }).join('');
+    } else {
+      box.innerHTML = dueList.map(function (r) { return routineHtml(r, sel); }).join('');
+    }
+  }
+
+  function routineHtml(r, dateStr) {
+    var done = routineDone(r, dateStr);
+    var m = memberById(r.memberId);
+    var rep = r.repeat === 'weekly' ? '매주 ' + WEEK_KO[r.weekday == null ? 0 : r.weekday] : r.repeat === 'once' ? '이 날만' : '매일';
+    return '<div class="routine' + (done ? ' is-done' : '') + '" data-rid="' + esc(r.id) + '">' +
+      '<span class="rt-time">' + esc(timeLabel(r.time)) + '</span>' +
+      '<span class="rt-main">' +
+        '<span class="rt-title">' + esc(r.title) + '</span>' +
+        '<span class="rt-meta"><span class="rt-who">' + esc((m && m.emoji || '🙂') + ' ' + (m && m.name || '담당 없음')) + '</span>' +
+        '<span class="rt-rep">' + esc(rep) + '</span></span>' +
+        (r.note ? '<span class="rt-note">' + esc(r.note) + '</span>' : '') +
+      '</span>' +
+      (done
+        ? '<button class="rt-badge" data-toggler="' + esc(r.id) + '" title="완료 해제">✓ 완료</button>'
+        : '<button class="rt-btn" data-toggler="' + esc(r.id) + '">완료</button>') +
+      '<button class="rt-edit" data-edit-routine="' + esc(r.id) + '" aria-label="일정 수정">✎</button>' +
+    '</div>';
+  }
+
+  function toggleRoutine(id) {
+    var sel = state.ui.selDate || todayStr();
+    for (var i = 0; i < state.routines.length; i++) {
+      if (state.routines[i].id === id) {
+        var r = state.routines[i];
+        r.done = r.done || {};
+        if (r.done[sel]) { delete r.done[sel]; toast('완료를 해제했어요.'); }
+        else { r.done[sel] = true; toast('완료 표시했어요.'); }
+      }
+    }
+    saveRoutines();
+    renderSchedule();
+    if (state.ui.catId) openCat(state.ui.catId);
+  }
+
+  var editingRoutine = null;
+
+  function openRoutineModal(id) {
+    editingRoutine = id || null;
+    var r = null;
+    if (id) for (var i = 0; i < state.routines.length; i++) if (state.routines[i].id === id) r = state.routines[i];
+    $('#routineTitle').textContent = r ? '일정 수정' : '일정 추가';
+    $('#rTitle').value = r ? r.title : '';
+    $('#rTime').value = r ? r.time : '';
+    fillMemberSelect($('#rMember'), r ? r.memberId : '');
+    $('#rRepeat').value = r ? r.repeat : 'daily';
+    $('#rWeekday').value = String(r && r.weekday != null ? r.weekday : 1);
+    $('#rNote').value = r ? (r.note || '') : '';
+    $('#rWeekWrap').hidden = !r || r.repeat !== 'weekly';
+    if (!r) $('#rWeekWrap').hidden = true;
+    var del = $('#btnDeleteRoutine');
+    if (del) del.hidden = !r;
+    openModal('routineModal');
+  }
+
+  function saveRoutine() {
+    var title = ($('#rTitle').value || '').trim();
+    if (!title) { toast('일정 제목을 넣어 주세요.', 'err'); return; }
+    var time = ($('#rTime').value || '').trim();
+    if (time && !/^\d{1,2}:\d{2}$/.test(time) && !/^(오전|오후)$/.test(time)) {
+      toast('시간은 09:15 형식이나 "오전"으로 적어 주세요.', 'err');
+      return;
+    }
+    var repeat = $('#rRepeat').value;
+    var data = {
+      time: time || '오전', title: title, memberId: $('#rMember').value,
+      repeat: repeat, note: ($('#rNote').value || '').trim()
+    };
+    if (repeat === 'weekly') data.weekday = +$('#rWeekday').value;
+    if (repeat === 'once') data.date = state.ui.selDate || todayStr();
+    if (editingRoutine) {
+      for (var i = 0; i < state.routines.length; i++) {
+        if (state.routines[i].id === editingRoutine) {
+          var r = state.routines[i];
+          r.time = data.time; r.title = data.title; r.memberId = data.memberId;
+          r.repeat = data.repeat; r.note = data.note;
+          if (repeat === 'weekly') r.weekday = data.weekday; else delete r.weekday;
+          if (repeat === 'once') r.date = data.date; else delete r.date;
+        }
+      }
+    } else {
+      state.routines.push({
+        id: uid(), time: data.time, title: data.title, memberId: data.memberId,
+        repeat: data.repeat, weekday: data.weekday, date: data.date, note: data.note, done: {}
+      });
+    }
+    saveRoutines();
+    renderSchedule();
+    closeModal('routineModal');
+    toast('일정을 저장했어요.');
+  }
+
+  function deleteRoutine() {
+    if (!editingRoutine) return;
+    if (!window.confirm('이 일정을 지울까요?')) return;
+    state.routines = state.routines.filter(function (r) { return r.id !== editingRoutine; });
+    saveRoutines();
+    renderSchedule();
+    closeModal('routineModal');
+    toast('일정을 지웠어요.');
+  }
+
+  /* ── 지침 공유방 ─────────────────────────────────────────── */
+  function guideCats() {
+    var out = ['전체'];
+    state.guides.forEach(function (g) { if (out.indexOf(g.cat) < 0) out.push(g.cat); });
+    return out;
+  }
+
+  function renderGuides() {
+    var chips = $('#guideCats');
+    if (!chips) return;
+    var cur = state.ui.guideCat || '전체';
+    chips.innerHTML = guideCats().map(function (c) {
+      return '<button class="chip' + (c === cur ? ' is-active' : '') + '" data-gcat="' + esc(c) + '" type="button">' + esc(c) + '</button>';
+    }).join('');
+
+    var list = state.guides.filter(function (g) { return cur === '전체' || g.cat === cur; });
+    var stat = $('#guideStats');
+    if (stat) stat.innerHTML = '지침 <b>' + state.guides.length + '</b> · ' + (cur === '전체' ? '전체' : esc(cur)) + ' ' + list.length + '개';
+
+    var grid = $('#guideGrid');
+    if (!grid) return;
+    if (!list.length) {
+      grid.innerHTML = '<div class="empty-day"><b>이 카테고리에 지침이 없어요</b>오른쪽 위 ＋ 지침 추가로 만들어 주세요.</div>';
+      return;
+    }
+    grid.innerHTML = list.map(function (g) {
+      return '<article class="guide-card" data-gid="' + esc(g.id) + '">' +
+        '<div class="gc-head"><span class="gc-cat" data-cat="' + esc(g.cat) + '">' + esc(g.cat) + '</span>' +
+          '<div class="gc-actions"><button class="gc-btn" data-copy-guide="' + esc(g.id) + '" title="복사">⧉</button>' +
+          '<button class="gc-btn" data-edit-guide="' + esc(g.id) + '" title="수정">✎</button></div></div>' +
+        '<h3 class="gc-title">' + esc(g.title) + '</h3>' +
+        '<p class="gc-body">' + esc(g.body) + '</p>' +
+        '<div class="gc-foot"><span>' + esc(agoShort(g.updatedAt)) + ' 수정</span>' +
+          '<button class="gc-copy" data-copy-guide="' + esc(g.id) + '">복사</button></div>' +
+      '</article>';
+    }).join('');
+  }
+
+  var editingGuide = null;
+
+  function openGuideModal(id) {
+    editingGuide = id || null;
+    var g = null;
+    if (id) for (var i = 0; i < state.guides.length; i++) if (state.guides[i].id === id) g = state.guides[i];
+    $('#guideTitle').textContent = g ? '지침 수정' : '지침 추가';
+    $('#gCat').value = g ? g.cat : (state.ui.guideCat && state.ui.guideCat !== '전체' ? state.ui.guideCat : '블로그');
+    $('#gTitle').value = g ? g.title : '';
+    $('#gBody').value = g ? g.body : '';
+    var del = $('#btnDeleteGuide');
+    if (del) del.hidden = !g;
+    openModal('guideModal');
+  }
+
+  function saveGuide() {
+    var title = ($('#gTitle').value || '').trim();
+    var body = ($('#gBody').value || '').trim();
+    if (!title) { toast('지침 제목을 넣어 주세요.', 'err'); return; }
+    if (!body) { toast('지침 내용을 넣어 주세요.', 'err'); return; }
+    var cat = $('#gCat').value;
+    if (editingGuide) {
+      for (var i = 0; i < state.guides.length; i++) {
+        if (state.guides[i].id === editingGuide) {
+          state.guides[i].cat = cat; state.guides[i].title = title;
+          state.guides[i].body = body; state.guides[i].updatedAt = Date.now();
+        }
+      }
+    } else {
+      state.guides.unshift({ id: uid(), cat: cat, title: title, body: body, updatedAt: Date.now() });
+    }
+    saveGuides();
+    renderGuides();
+    closeModal('guideModal');
+    toast('지침을 저장했어요.');
+  }
+
+  function deleteGuide() {
+    if (!editingGuide) return;
+    if (!window.confirm('이 지침을 지울까요?')) return;
+    state.guides = state.guides.filter(function (g) { return g.id !== editingGuide; });
+    saveGuides();
+    renderGuides();
+    closeModal('guideModal');
+    toast('지침을 지웠어요.');
+  }
+
+  function copyGuide(id) {
+    var g = null;
+    for (var i = 0; i < state.guides.length; i++) if (state.guides[i].id === id) g = state.guides[i];
+    if (!g) return;
+    var text = '[' + g.cat + '] ' + g.title + '\n' + g.body;
+    var done = function () { toast('지침을 복사했어요. 붙여넣어 쓰세요.'); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { legacyCopy(text, done); });
+    } else legacyCopy(text, done);
+  }
+
+  /* ── 새 화면 이벤트 ──────────────────────────────────────── */
+  function wireWorkspace() {
+    var grid = $('#catGrid');
+    if (grid) grid.addEventListener('click', function (e) {
+      if (e.target.closest('[data-add-cat]')) { openCatModal(null); return; }
+      var card = e.target.closest('.cat-card');
+      if (card && card.getAttribute('data-id')) openCat(card.getAttribute('data-id'));
+    });
+    var btnAddCat = $('#btnAddCat');
+    if (btnAddCat) btnAddCat.addEventListener('click', function () { openCatModal(null); });
+    var odClose = $('#odClose');
+    if (odClose) odClose.addEventListener('click', closeCat);
+    var odEdit = $('#odEdit');
+    if (odEdit) odEdit.addEventListener('click', function () { openCatModal(state.ui.catId); });
+    var odCall = $('#odCall');
+    if (odCall) odCall.addEventListener('click', function () {
+      var cat = catById(state.ui.catId);
+      var m = cat && (cat.members || []).map(memberById).filter(Boolean)[0];
+      if (m) { setView('room'); insertMention(m.name); }
+    });
+    var odSchedule = $('#odSchedule');
+    if (odSchedule) odSchedule.addEventListener('click', function () {
+      state.ui.selDate = todayStr();
+      writeJSON(LS.ui, state.ui);
+      setView('schedule');
+    });
+    var addAi = $('#odAddAi');
+    if (addAi) addAi.addEventListener('click', function () { openTaskModal(null, 'ai'); });
+    var addCeo = $('#odAddCeo');
+    if (addCeo) addCeo.addEventListener('click', function () { openTaskModal(null, 'ceo'); });
+
+    var odBody = $('#odBody');
+    if (odBody) {
+      odBody.addEventListener('click', function (e) {
+        var cyc = e.target.closest('[data-cycle]');
+        if (cyc) { cycleTask(cyc.getAttribute('data-cycle')); return; }
+        var ed = e.target.closest('[data-edit-task]');
+        if (ed) { openTaskModal(ed.getAttribute('data-edit-task')); return; }
+        var sv = e.target.closest('[data-save-report]');
+        if (sv) { saveTaskReport(sv.getAttribute('data-save-report')); return; }
+        var call = e.target.closest('[data-od-call]');
+        if (call) {
+          var mm = memberById(call.getAttribute('data-od-call'));
+          if (mm) { setView('room'); insertMention(mm.name); }
+          return;
+        }
+        var sr = e.target.closest('[data-save-cat-report]');
+        if (sr) { saveCatReport(state.ui.catId); return; }
+        var dr = e.target.closest('[data-del-report]');
+        if (dr) { deleteCatReport(state.ui.catId, dr.getAttribute('data-del-report')); return; }
+        var sched = e.target.closest('[data-od-sched]');
+        if (sched) {
+          state.ui.selDate = todayStr();
+          writeJSON(LS.ui, state.ui);
+          setView('schedule');
+          return;
+        }
+      });
+      odBody.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        var inp = e.target.closest('[data-report-input]');
+        if (inp) { e.preventDefault(); saveTaskReport(inp.getAttribute('data-report-input')); return; }
+        if (e.target && e.target.id === 'odReportInput') { e.preventDefault(); saveCatReport(state.ui.catId); }
+      });
+    }
+
+    // 카테고리 모달
+    var saveCatBtn = $('#btnSaveCat');
+    if (saveCatBtn) saveCatBtn.addEventListener('click', saveCat);
+    var delCatBtn = $('#btnDeleteCat');
+    if (delCatBtn) delCatBtn.addEventListener('click', deleteCat);
+
+    // 할 일 모달
+    var saveTaskBtn = $('#btnSaveTask');
+    if (saveTaskBtn) saveTaskBtn.addEventListener('click', saveTask);
+    var delTaskBtn = $('#btnDeleteTask');
+    if (delTaskBtn) delTaskBtn.addEventListener('click', deleteTask);
+    var tOwner = $('#tOwner');
+    if (tOwner) tOwner.addEventListener('change', toggleTaskOwnerFields);
+
+    // 스케줄
+    var calGrid = $('#calGrid');
+    if (calGrid) calGrid.addEventListener('click', function (e) {
+      var cell = e.target.closest('[data-date]');
+      if (!cell) return;
+      state.ui.selDate = cell.getAttribute('data-date');
+      writeJSON(LS.ui, state.ui);
+      renderSchedule();
+    });
+    var prev = $('#calPrev'), next = $('#calNext'), todayBtn = $('#calToday');
+    function shiftMonth(delta) {
+      var sel = state.ui.selDate || todayStr();
+      var d = parseYmd(sel);
+      var m = new Date(d.getFullYear(), d.getMonth() + delta, 1);
+      state.ui.calMonth = m.getFullYear() + '-' + pad2(m.getMonth() + 1);
+      state.ui.selDate = ymdStr(m);
+      writeJSON(LS.ui, state.ui);
+      renderSchedule();
+    }
+    if (prev) prev.addEventListener('click', function () { shiftMonth(-1); });
+    if (next) next.addEventListener('click', function () { shiftMonth(1); });
+    if (todayBtn) todayBtn.addEventListener('click', function () {
+      var t = new Date();
+      state.ui.selDate = todayStr();
+      state.ui.calMonth = t.getFullYear() + '-' + pad2(t.getMonth() + 1);
+      writeJSON(LS.ui, state.ui);
+      renderSchedule();
+    });
+    var seg = $('#schedSeg');
+    if (seg) seg.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-mode]');
+      if (!b) return;
+      state.ui.schedMode = b.getAttribute('data-mode');
+      writeJSON(LS.ui, state.ui);
+      $$('#schedSeg .seg-btn').forEach(function (x) { x.classList.toggle('is-active', x === b); });
+      renderSchedule();
+    });
+    var list = $('#routineList');
+    if (list) list.addEventListener('click', function (e) {
+      var tg = e.target.closest('[data-toggler]');
+      if (tg) { toggleRoutine(tg.getAttribute('data-toggler')); return; }
+      var ed = e.target.closest('[data-edit-routine]');
+      if (ed) { openRoutineModal(ed.getAttribute('data-edit-routine')); return; }
+    });
+    var addRoutineBtn = $('#btnAddRoutine');
+    if (addRoutineBtn) addRoutineBtn.addEventListener('click', function () { openRoutineModal(null); });
+    var saveRoutineBtn = $('#btnSaveRoutine');
+    if (saveRoutineBtn) saveRoutineBtn.addEventListener('click', saveRoutine);
+    var delRoutineBtn = $('#btnDeleteRoutine');
+    if (delRoutineBtn) delRoutineBtn.addEventListener('click', deleteRoutine);
+    var repeat = $('#rRepeat');
+    if (repeat) repeat.addEventListener('change', function () {
+      var w = $('#rWeekWrap');
+      if (w) w.hidden = repeat.value !== 'weekly';
+    });
+
+    // 지침
+    var gChips = $('#guideCats');
+    if (gChips) gChips.addEventListener('click', function (e) {
+      var c = e.target.closest('[data-gcat]');
+      if (!c) return;
+      state.ui.guideCat = c.getAttribute('data-gcat');
+      writeJSON(LS.ui, state.ui);
+      renderGuides();
+    });
+    var gGrid = $('#guideGrid');
+    if (gGrid) gGrid.addEventListener('click', function (e) {
+      var cp = e.target.closest('[data-copy-guide]');
+      if (cp) { copyGuide(cp.getAttribute('data-copy-guide')); return; }
+      var ed = e.target.closest('[data-edit-guide]');
+      if (ed) { openGuideModal(ed.getAttribute('data-edit-guide')); return; }
+    });
+    var addGuideBtn = $('#btnAddGuide');
+    if (addGuideBtn) addGuideBtn.addEventListener('click', function () { openGuideModal(null); });
+    var saveGuideBtn = $('#btnSaveGuide');
+    if (saveGuideBtn) saveGuideBtn.addEventListener('click', saveGuide);
+    var delGuideBtn = $('#btnDeleteGuide');
+    if (delGuideBtn) delGuideBtn.addEventListener('click', deleteGuide);
+
+    // 사이드바 멤버 추가 → 비서실 카드에도 반영
+    var addAgent2 = $('#btnAddAgent2');
+    if (addAgent2) addAgent2.addEventListener('click', function () { openMemberEditor(null); });
   }
 
   /* ── 서비스 워커 ─────────────────────────────────────────── */
@@ -1595,7 +2599,11 @@
       var names = state.members.filter(function (m) { return !m.owner; }).map(function (m) { return m.name; });
       $('#roomSub').textContent = '예나 · ' + names.join(' · ') + '가 한 화면에서';
     }
+    renderOffice();
+    renderSchedule();
+    renderGuides();
     setView(state.ui.view || 'room');
+    if (state.ui.catId && catById(state.ui.catId) && state.ui.view === 'office') openCat(state.ui.catId);
     autoGrow();
     syncSendState();
     registerSW();
